@@ -773,6 +773,74 @@
     }
 }
 
+
+/* =========================================================
+   WORKER ID CARD
+   ========================================================= */
+
+.worker-id-card-panel {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    padding: 22px 25px;
+    margin-bottom: 25px;
+    border: 1px solid #bfdbfe;
+    border-radius: 16px;
+    background: #eff6ff;
+}
+
+.worker-id-card-panel h2 {
+    margin: 0 0 6px;
+    color: #1e3a8a;
+    font-size: 18px;
+    font-weight: 800;
+}
+
+.worker-id-card-panel p {
+    margin: 4px 0;
+    color: #1e40af;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.worker-id-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.worker-id-card-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 10px 15px;
+    border-radius: 9px;
+    background: #1d4ed8;
+    color: #ffffff;
+    text-decoration: none;
+    font-size: 13px;
+    font-weight: 750;
+    white-space: nowrap;
+}
+
+.worker-id-card-link.secondary {
+    background: #ffffff;
+    color: #1d4ed8;
+    border: 1px solid #93c5fd;
+}
+
+.worker-id-card-link:hover {
+    opacity: 0.9;
+}
+
+@media (max-width: 700px) {
+    .worker-id-card-panel {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}
+
 </style>
 
 
@@ -913,6 +981,54 @@
         </div>
 
     </section>
+
+<!-- =====================================================
+     OFFICIAL WORKER ID CARD
+     ===================================================== -->
+
+{% if application.status == "Approved" %}
+
+<section class="worker-id-card-panel">
+
+    <div>
+        <h2>Official Worker ID Card</h2>
+
+        <p>
+            Your application has been approved. Your official
+            employee identification card is available.
+        </p>
+
+        <p>
+            Worker ID:
+            <strong>
+                {{ worker_id or "Available when generated" }}
+            </strong>
+        </p>
+    </div>
+
+    <div class="worker-id-card-actions">
+
+        <a
+            href="{{ url_for('applicant_worker_id_card') }}"
+            class="worker-id-card-link"
+            target="_blank"
+            rel="noopener"
+        >
+            View / Print ID Card
+        </a>
+
+        <a
+            href="{{ url_for('applicant_worker_id_card', download=1) }}"
+            class="worker-id-card-link secondary"
+        >
+            Download PDF
+        </a>
+
+    </div>
+
+</section>
+
+{% endif %}
 
 
     <!-- =====================================================
