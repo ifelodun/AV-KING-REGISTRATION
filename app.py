@@ -9459,10 +9459,10 @@ def build_worker_id_card_pdf(application_id):
     finally:
         conn.close()
 
-    worker_id = application.get("worker_id")
-
+    worker_id = application.get("application_number")
+    
     if not worker_id:
-        raise RuntimeError("Worker ID could not be assigned.")
+        raise RuntimeError("Application number could not be found.")
 
     # Company information
     company_name = (
@@ -9635,7 +9635,7 @@ def build_worker_id_card_pdf(application_id):
         Paragraph(escape(str(full_name)), name_style),
         Spacer(1, 1.2 * mm),
 
-        Paragraph("WORKER ID", label_style),
+        Paragraph("APPLICATION NUMBER", label_style),
         Paragraph(escape(str(worker_id)), value_style),
         Spacer(1, 0.8 * mm),
 
@@ -9714,7 +9714,7 @@ def applicant_worker_id_card():
             flash("Your applicant portal has been disabled.", "error")
             return redirect(url_for("applicant_login"))
 
-        filename = f"{application['worker_id']}_ID_Card.pdf"
+        filename = f"{application['application_number']}_ID_Card.pdf"
 
         return send_file(
             pdf_buffer,
