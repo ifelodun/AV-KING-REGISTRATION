@@ -2440,9 +2440,7 @@ def inject_company_settings():
 # VIEW APPLICATION DETAILS
 # ============================================================
 
-@app.route(
-    "/admin/applications/<int:application_id>"
-)
+@app.route("/admin/applications/<int:application_id>", methods=["GET", "POST"])
 def admin_application_details(application_id):
 
     # ============================================================
@@ -2451,7 +2449,6 @@ def admin_application_details(application_id):
 
     if not admin_required():
         return redirect(url_for("admin_login"))
-
 
     # ============================================================
     # DATABASE CONNECTION
@@ -2462,8 +2459,47 @@ def admin_application_details(application_id):
     application = None
 
     try:
-
         with conn.cursor() as cur:
+
+            # ====================================================
+            # UPDATE APPLICANT DEPARTMENT
+            # ====================================================
+
+            if request.method == "POST":
+
+                department_value = request.form.get(
+                    "department", ""
+                ).strip()
+
+                cur.execute(
+                    """
+                    UPDATE applications
+                    SET
+                        department = CASE
+                            WHEN NULLIF(BTRIM(%s), '') IS NOT NULL
+                            THEN BTRIM(%s)
+                            ELSE department
+                        END,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id = %s
+                    """,
+                    (
+                        department_value,
+                        department_value,
+                        application_id
+                    )
+                )
+
+                conn.commit()
+
+                flash(
+                    "Applicant department updated successfully.",
+                    "success"
+                )
+
+            # ====================================================
+            # LOAD APPLICATION DETAILS
+            # ====================================================
 
             cur.execute(
                 """
@@ -2477,73 +2513,42 @@ def admin_application_details(application_id):
 
             application = cur.fetchone()
 
-
     except Exception:
 
+        conn.rollback()
+
         app.logger.exception(
-            "Error loading application details: %s",
+            "Error loading/updating application details: %s",
             application_id
         )
 
         flash(
-            "Unable to load application details.",
+            "Unable to load or update application details.",
             "error"
         )
 
         return redirect(
             url_for("admin_applications")
         )
-
 
     finally:
 
         conn.close()
 
-
-    # ============================================================
     # ============================================================
     # APPLICATION NOT FOUND
     # ============================================================
-    
+
     if not application:
-    
+
         flash(
             "Application not found.",
             "error"
         )
-    
+
         return redirect(
             url_for("admin_applications")
         )
-    
-    
-    # ============================================================
-    # UPDATE APPLICANT DEPARTMENT
-    # ============================================================
-    
-    department_value = request.form.get(
-        "department",
-        ""
-    ).strip()
-    
-    cur.execute(
-        """
-        UPDATE applications
-        SET
-            department = CASE
-                WHEN NULLIF(BTRIM(%s), '') IS NOT NULL
-                THEN BTRIM(%s)
-                ELSE department
-            END,
-            updated_at = CURRENT_TIMESTAMP
-        WHERE id = %s
-        """,
-        (
-            department_value,
-            department_value,
-            application_id
-        )
-    )
 
     # ============================================================
     # RENDER APPLICATION DETAILS
@@ -2552,7 +2557,8 @@ def admin_application_details(application_id):
     return render_template(
         "admin_application_details.html",
         application=application
-    )
+        )
+    
 
 # ============================================================
 # ADMIN EDIT APPROVED APPLICANT APPLICATION NUMBER
