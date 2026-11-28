@@ -3055,6 +3055,26 @@
 
                         </select>
 
+            
+
+                        <!-- DEPARTMENT -->
+
+                        <div class="field-group" style="margin-top: 20px; margin-bottom: 20px;">
+
+                            <label for="department">
+                                Worker Department
+                            </label>
+
+                            <input
+                                type="text"
+                                id="department"
+                                name="department"
+                                value="{{ application.department or '' }}"
+                                maxlength="150"
+                                placeholder="Enter worker's department"
+                            >
+
+                        </div>
 
                         {% if application.status == "Shortlisted" %}
 
@@ -3102,7 +3122,37 @@
 
                 </section>
 
-
+            {% if application.status == "Approved" %}
+            
+            <div class="id-card-admin-section" style="margin-top: 25px;">
+            
+                <h3>Worker ID Card</h3>
+            
+                <p>
+                    The applicant has been approved. You can now download
+                    or print the worker's ID card.
+                </p>
+            
+                <a
+                    href="{{ url_for('admin_worker_id_card', application_id=application.id) }}"
+                    target="_blank"
+                    class="btn btn-primary"
+                    style="display: inline-block; padding: 12px 20px; margin-right: 10px;"
+                >
+                    Download ID Card
+                </a>
+            
+                <button
+                    type="button"
+                    onclick="window.open('{{ url_for('admin_worker_id_card', application_id=application.id) }}', '_blank')"
+                    style="padding: 12px 20px; cursor: pointer;"
+                >
+                    Print ID Card
+                </button>
+            
+            </div>
+            
+            {% endif %}
 
                 <!-- INTERNAL NOTES -->
 
