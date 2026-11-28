@@ -14,6 +14,8 @@ from werkzeug.security import (
     generate_password_hash,
     check_password_hash
 )
+
+from xml.sax.saxutils import escape
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from reportlab.lib.pagesizes import A4, landscape
@@ -3754,6 +3756,12 @@ def update_application_status(application_id):
         .strip()
     )
 
+    department_value = (
+        request.form.get("department", "")
+        .strip()
+    )
+
+
     allowed_statuses = {
         "Pending",
         "Under Review",
@@ -3854,21 +3862,55 @@ def update_application_status(application_id):
             # OTHER STATUSES
             # =================================================
 
-            else:
 
+            else:
+            
                 cur.execute(
                     """
                     UPDATE applications
-
+            
                     SET
                         status = %s,
-
-                        updated_at =
-                            CURRENT_TIMESTAMP
-
+            
+                        department = COALESCE(
+                            NULLIF(%s, ''),
+                            department,
+                            CASE
+                                WHEN %s = 'Approved'
+                                THEN position_applied
+                                ELSE NULL
+                            END
+                        ),
+            
+                        worker_id = CASE
+                            WHEN %s = 'Approved'
+                            THEN COALESCE(
+                                worker_id,
+                                'WK-' ||
+                                TO_CHAR(CURRENT_DATE, 'YYYY') ||
+                                '-' || LPAD(id::TEXT, 6, '0')
+                            )
+                            ELSE worker_id
+                        END,
+            
+                        worker_id_issued_at = CASE
+                            WHEN %s = 'Approved'
+                            THEN COALESCE(
+                                worker_id_issued_at,
+                                CURRENT_TIMESTAMP
+                            )
+                            ELSE worker_id_issued_at
+                        END,
+            
+                        updated_at = CURRENT_TIMESTAMP
+            
                     WHERE id = %s
                     """,
                     (
+                        new_status,
+                        department_value,
+                        new_status,
+                        new_status,
                         new_status,
                         application_id
                     )
@@ -9280,6 +9322,462 @@ def admin_applicant_communication():
         applicants=applicants,
         communications=communications
     )
+
+
+# ============================================================
+# WORKER ID CARD PDF GENERATION
+# ============================================================
+
+def _load_id_card_image(image_value, width, height):
+
+    if not image_value:
+        return None
+
+    try:
+        image_value = str(image_value).strip()
+
+        if image_value.startswith(("http://", "https://")):
+            response = requests.get(image_value, timeout=10)
+            response.raise_for_status()
+            image_source = BytesIO(response.content)
+
+        else:
+            safe_name = os.path.basename(image_value)
+
+            image_path = os.path.join(
+                app.root_path,
+                "static",
+                "uploads",
+                safe_name
+            )
+
+            if not os.path.isfile(image_path):
+                return None
+
+            image_source = image_path
+
+        return Image(
+            image_source,
+            width=width,
+            height=height,
+            kind="proportional"
+        )
+
+    except Exception:
+        app.logger.warning(
+            "Unable to load ID card image.",
+            exc_info=True
+        )
+        return None
+
+
+def build_worker_id_card_pdf(application_id):
+
+    conn = get_db()
+
+    try:
+        with conn.cursor() as cur:
+
+            cur.execute(
+                """
+                SELECT
+                    a.*,
+                    cs.company_name,
+                    cs.company_address,
+                    cs.logo AS company_logo
+
+                FROM applications a
+
+                LEFT JOIN (
+                    SELECT
+                        company_name,
+                        company_address,
+                        logo
+                    FROM company_settings
+                    ORDER BY id DESC
+                    LIMIT 1
+                ) cs ON TRUE
+
+                WHERE a.id = %s
+                LIMIT 1
+                """,
+                (application_id,)
+            )
+
+            application = cur.fetchone()
+
+            if not application:
+                return None, None
+
+            if str(application["status"] or "").strip().lower() != "approved":
+                return None, application
+
+            # Ensure older approved records also have a Worker ID.
+            if not application.get("worker_id"):
+
+                cur.execute(
+                    """
+                    UPDATE applications
+
+                    SET
+                        worker_id = COALESCE(
+                            worker_id,
+                            'WK-' ||
+                            TO_CHAR(CURRENT_DATE, 'YYYY') ||
+                            '-' || LPAD(id::TEXT, 6, '0')
+                        ),
+
+                        worker_id_issued_at = COALESCE(
+                            worker_id_issued_at,
+                            CURRENT_TIMESTAMP
+                        ),
+
+                        department = COALESCE(
+                            NULLIF(BTRIM(department), ''),
+                            position_applied
+                        )
+
+                    WHERE id = %s
+
+                    RETURNING
+                        worker_id,
+                        worker_id_issued_at,
+                        department
+                    """,
+                    (application_id,)
+                )
+
+                issued = cur.fetchone()
+
+                if issued:
+                    application["worker_id"] = issued["worker_id"]
+                    application["worker_id_issued_at"] = issued["worker_id_issued_at"]
+                    application["department"] = issued["department"]
+
+                conn.commit()
+
+    finally:
+        conn.close()
+
+    worker_id = application.get("worker_id")
+
+    if not worker_id:
+        raise RuntimeError("Worker ID could not be assigned.")
+
+    # Company information
+    company_name = (
+        application.get("company_name")
+        or COMPANY_NAME
+        or "Company"
+    )
+
+    company_address = (
+        application.get("company_address")
+        or COMPANY_ADDRESS
+        or ""
+    )
+
+    company_logo = application.get("company_logo")
+
+    # Worker information
+    full_name = " ".join(
+        part for part in [
+            application.get("first_name"),
+            application.get("middle_name"),
+            application.get("last_name")
+        ]
+        if part
+    ).strip()
+
+    position = application.get("position_applied") or "Staff"
+
+    department = (
+        application.get("department")
+        or position
+        or "Not Assigned"
+    )
+
+    issued_at = application.get("worker_id_issued_at")
+
+    if issued_at and hasattr(issued_at, "strftime"):
+        issued_date = issued_at.strftime("%d %b %Y")
+    else:
+        issued_date = datetime.now().strftime("%d %b %Y")
+
+    # Worker photograph
+    passport_source = (
+        application.get("passport_url")
+        or application.get("passport_filename")
+    )
+
+    passport_image = _load_id_card_image(
+        passport_source,
+        20 * mm,
+        25 * mm
+    )
+
+    if passport_image is None:
+        passport_image = Paragraph(
+            "<b>PHOTO</b>",
+            ParagraphStyle(
+                "IDPhotoPlaceholder",
+                fontName="Helvetica-Bold",
+                fontSize=7,
+                alignment=TA_CENTER
+            )
+        )
+
+    # Company logo
+    logo_image = _load_id_card_image(
+        company_logo,
+        10 * mm,
+        10 * mm
+    )
+
+    if logo_image is None:
+        logo_image = Paragraph(
+            "<b>ID</b>",
+            ParagraphStyle(
+                "IDLogoPlaceholder",
+                fontName="Helvetica-Bold",
+                fontSize=8,
+                textColor=colors.white,
+                alignment=TA_CENTER
+            )
+        )
+
+    # Standard ID card dimensions
+    card_width = 86 * mm
+    card_height = 54 * mm
+    inner_width = card_width - (6 * mm)
+
+    pdf_buffer = BytesIO()
+
+    document = SimpleDocTemplate(
+        pdf_buffer,
+        pagesize=(card_width, card_height),
+        rightMargin=3 * mm,
+        leftMargin=3 * mm,
+        topMargin=2.5 * mm,
+        bottomMargin=2.5 * mm
+    )
+
+    company_style = ParagraphStyle(
+        "IDCompany",
+        fontName="Helvetica-Bold",
+        fontSize=7.2,
+        leading=8.2,
+        textColor=colors.white
+    )
+
+    address_style = ParagraphStyle(
+        "IDAddress",
+        fontName="Helvetica",
+        fontSize=5,
+        leading=6,
+        textColor=colors.HexColor("#e5e7eb")
+    )
+
+    name_style = ParagraphStyle(
+        "IDName",
+        fontName="Helvetica-Bold",
+        fontSize=8.5,
+        leading=10,
+        textColor=colors.HexColor("#111827")
+    )
+
+    label_style = ParagraphStyle(
+        "IDLabel",
+        fontName="Helvetica-Bold",
+        fontSize=5.1,
+        leading=6,
+        textColor=colors.HexColor("#64748b")
+    )
+
+    value_style = ParagraphStyle(
+        "IDValue",
+        fontName="Helvetica-Bold",
+        fontSize=6.4,
+        leading=7.5,
+        textColor=colors.HexColor("#1f2937")
+    )
+
+    footer_style = ParagraphStyle(
+        "IDFooter",
+        fontName="Helvetica-Bold",
+        fontSize=5.2,
+        alignment=TA_CENTER,
+        textColor=colors.HexColor("#475569")
+    )
+
+    header = Table(
+        [[
+            logo_image,
+            [
+                Paragraph(escape(str(company_name)), company_style),
+                Paragraph(escape(str(company_address)), address_style)
+            ]
+        ]],
+        colWidths=[13 * mm, inner_width - (13 * mm)],
+        rowHeights=[12 * mm]
+    )
+
+    header.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#12304a")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 2 * mm),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 2 * mm),
+        ("TOPPADDING", (0, 0), (-1, -1), 1 * mm),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 1 * mm)
+    ]))
+
+    employee_details = [
+        Paragraph(escape(str(full_name)), name_style),
+        Spacer(1, 1.2 * mm),
+
+        Paragraph("WORKER ID", label_style),
+        Paragraph(escape(str(worker_id)), value_style),
+        Spacer(1, 0.8 * mm),
+
+        Paragraph("POSITION", label_style),
+        Paragraph(escape(str(position)), value_style),
+        Spacer(1, 0.8 * mm),
+
+        Paragraph("DEPARTMENT", label_style),
+        Paragraph(escape(str(department)), value_style),
+        Spacer(1, 0.8 * mm),
+
+        Paragraph("DATE ISSUED", label_style),
+        Paragraph(escape(str(issued_date)), value_style)
+    ]
+
+    body = Table(
+        [[employee_details, passport_image]],
+        colWidths=[inner_width - (23 * mm), 23 * mm],
+        rowHeights=[31 * mm]
+    )
+
+    body.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("ALIGN", (1, 0), (1, 0), "CENTER"),
+        ("BOX", (1, 0), (1, 0), 0.6, colors.HexColor("#cbd5e1")),
+        ("LEFTPADDING", (0, 0), (-1, -1), 1.5 * mm),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 1.5 * mm),
+        ("TOPPADDING", (0, 0), (-1, -1), 1 * mm),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 1 * mm)
+    ]))
+
+    footer = Paragraph(
+        "OFFICIAL STAFF IDENTIFICATION CARD",
+        footer_style
+    )
+
+    document.build([
+        header,
+        Spacer(1, 1.2 * mm),
+        body,
+        Spacer(1, 0.8 * mm),
+        footer
+    ])
+
+    pdf_buffer.seek(0)
+
+    return pdf_buffer, application
+
+
+# ============================================================
+# APPLICANT: VIEW / DOWNLOAD OWN WORKER ID CARD
+# ============================================================
+
+@app.route("/applicant/id-card")
+def applicant_worker_id_card():
+
+    applicant_id = session.get("applicant_id")
+
+    if not applicant_id:
+        return redirect(url_for("applicant_login"))
+
+    try:
+        pdf_buffer, application = build_worker_id_card_pdf(
+            applicant_id
+        )
+
+        if application is None:
+            flash("Your worker record could not be found.", "error")
+            return redirect(url_for("applicant_portal"))
+
+        if str(application.get("status") or "").strip().lower() != "approved":
+            flash("Your ID card will be available after approval.", "warning")
+            return redirect(url_for("applicant_portal"))
+
+        if not application.get("portal_active", True):
+            flash("Your applicant portal has been disabled.", "error")
+            return redirect(url_for("applicant_login"))
+
+        filename = f"{application['worker_id']}_ID_Card.pdf"
+
+        return send_file(
+            pdf_buffer,
+            mimetype="application/pdf",
+            as_attachment=(request.args.get("download") == "1"),
+            download_name=filename
+        )
+
+    except Exception:
+        app.logger.exception(
+            "Unable to generate applicant worker ID card."
+        )
+        flash("Unable to generate your ID card at this time.", "error")
+        return redirect(url_for("applicant_portal"))
+
+
+# ============================================================
+# ADMIN: VIEW / DOWNLOAD / REPRINT WORKER ID CARD
+# ============================================================
+
+@app.route(
+    "/admin/applications/<int:application_id>/id-card"
+)
+def admin_worker_id_card(application_id):
+
+    if not admin_required():
+        return redirect(url_for("admin_login"))
+
+    try:
+        pdf_buffer, application = build_worker_id_card_pdf(
+            application_id
+        )
+
+        if application is None:
+            flash("Worker record could not be found.", "error")
+            return redirect(url_for("admin_applications"))
+
+        if str(application.get("status") or "").strip().lower() != "approved":
+            flash("Only approved workers can have an ID card.", "warning")
+            return redirect(url_for(
+                "admin_application_details",
+                application_id=application_id
+            ))
+
+        filename = f"{application['worker_id']}_ID_Card.pdf"
+
+        return send_file(
+            pdf_buffer,
+            mimetype="application/pdf",
+            as_attachment=(request.args.get("download") == "1"),
+            download_name=filename
+        )
+
+    except Exception:
+        app.logger.exception(
+            "Unable to generate admin worker ID card."
+        )
+        flash("Unable to generate this worker's ID card.", "error")
+        return redirect(url_for(
+            "admin_application_details",
+            application_id=application_id
+        ))
+
 # ============================================================
 # APPLICANT PORTAL
 # ============================================================
@@ -9814,6 +10312,9 @@ def applicant_portal():
         "applicant_portal.html",
 
         application=application,
+
+        worker_id=application.get("worker_id"),
+        worker_id_issued_at=application.get("worker_id_issued_at"),
 
         # -----------------------------------------------
         # PROFESSIONAL PASSPORT URL
