@@ -2093,7 +2093,7 @@ Admin Settings | {{ settings.company_name if settings and settings.company_name 
                 type="text"
                 id="admin_username"
                 name="admin_username"
-                value="{{ settings.admin_username if settings and settings.admin_username else '' }}"
+                value="{{ session.get('admin_username', '') }}"
                 placeholder="Enter admin username"
                 autocomplete="username"
                 required
