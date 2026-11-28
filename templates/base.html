@@ -1178,22 +1178,6 @@ or session.get('application_id') %}
 
         </a>
 
-
-
-<!-- DAMAGE PAYMENT PORTAL: APPLICANT LINKS -->
-<a href="{{ url_for('damage_worker.worker_report_damage') }}"
-   class="sidebar-link {% if request.endpoint == 'damage_worker.worker_report_damage' %}active{% endif %}">
-    <span class="sidebar-icon">⚠</span>
-    <span>Report Damaged Property</span>
-</a>
-
-<a href="{{ url_for('damage_worker.worker_damage_payments') }}"
-   class="sidebar-link {% if request.endpoint == 'damage_worker.worker_damage_payments' %}active{% endif %}">
-    <span class="sidebar-icon">₦</span>
-    <span>My Damage Payments</span>
-</a>
-
-    {% endif %}
 {% if application is defined and application.status == "Approved" %}
 
 <a
@@ -1212,6 +1196,22 @@ or session.get('application_id') %}
 </a>
 
 {% endif %}
+
+<!-- DAMAGE PAYMENT PORTAL: APPLICANT LINKS -->
+<a href="{{ url_for('damage_worker.worker_report_damage') }}"
+   class="sidebar-link {% if request.endpoint == 'damage_worker.worker_report_damage' %}active{% endif %}">
+    <span class="sidebar-icon">⚠</span>
+    <span>Report Damaged Property</span>
+</a>
+
+<a href="{{ url_for('damage_worker.worker_damage_payments') }}"
+   class="sidebar-link {% if request.endpoint == 'damage_worker.worker_damage_payments' %}active{% endif %}">
+    <span class="sidebar-icon">₦</span>
+    <span>My Damage Payments</span>
+</a>
+
+    {% endif %}
+
 </nav>
 <!-- =====================================================
      SIDEBAR FOOTER
