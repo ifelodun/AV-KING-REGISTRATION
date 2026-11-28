@@ -645,7 +645,56 @@ def init_db():
                 """
             )
             
-            
+
+        # ============================================================
+        # WORKER ID CARD FIELDS
+        # ===========================================================        
+            # Department assigned to the worker
+            cur.execute("""
+                ALTER TABLE applications
+                ADD COLUMN IF NOT EXISTS department VARCHAR(150)
+            """)
+        
+            # Permanent unique worker ID
+            cur.execute("""
+                ALTER TABLE applications
+                ADD COLUMN IF NOT EXISTS worker_id VARCHAR(40)
+            """)
+        
+            # Date the worker ID was issued
+            cur.execute("""
+                ALTER TABLE applications
+                ADD COLUMN IF NOT EXISTS worker_id_issued_at TIMESTAMP
+            """)
+        
+            # Assign IDs to workers who were already approved
+            cur.execute("""
+                UPDATE applications
+                SET
+                    worker_id = 'WK-' ||
+                        TO_CHAR(CURRENT_DATE, 'YYYY') ||
+                        '-' || LPAD(id::TEXT, 6, '0'),
+        
+                    worker_id_issued_at = COALESCE(
+                        worker_id_issued_at,
+                        CURRENT_TIMESTAMP
+                    )
+        
+                WHERE
+                    LOWER(COALESCE(status, '')) = 'approved'
+                    AND worker_id IS NULL
+            """)
+        
+            # Prevent duplicate worker IDs
+            cur.execute("""
+                CREATE UNIQUE INDEX IF NOT EXISTS
+                idx_applications_worker_id_unique
+                ON applications(worker_id)
+                WHERE worker_id IS NOT NULL
+            """)
+        
+       
+
             # =========================================================
             # ATTENDANCE INDEXES
             # =========================================================
