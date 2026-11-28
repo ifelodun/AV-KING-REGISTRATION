@@ -2895,7 +2895,76 @@
 
                 </section>
 
-
+                {% if (application.status or "")|lower == "approved" %}
+                
+                <!-- EDIT APPROVED APPLICANT APPLICATION NUMBER -->
+                
+                <section class="details-card">
+                
+                    <div class="details-card-heading">
+                
+                        <span>
+                            APPLICANT PORTAL LOGIN
+                        </span>
+                
+                        <h2>
+                            Edit Application Number
+                        </h2>
+                
+                        <p>
+                            This number will be used by the approved applicant
+                            to log in to the portal. The applicant's password
+                            will remain unchanged.
+                        </p>
+                
+                    </div>
+                
+                    <form
+                        method="POST"
+                        action="{{ url_for(
+                            'update_approved_application_number',
+                            application_id=application.id
+                        ) }}"
+                        class="details-form"
+                    >
+                
+                        <div class="field-group">
+                
+                            <label for="application_number">
+                                New Application Number
+                            </label>
+                
+                            <input
+                                type="text"
+                                id="application_number"
+                                name="application_number"
+                                value="{{ application.application_number or '' }}"
+                                maxlength="50"
+                                pattern="[A-Za-z0-9_/-]+"
+                                title="Use letters, numbers, hyphens, underscores or slashes only."
+                                autocomplete="off"
+                                required
+                            >
+                
+                        </div>
+                
+                        <div class="button-row">
+                
+                            <button
+                                type="submit"
+                                class="details-button"
+                                onclick="return confirm('Save this new application number? The applicant will need to use it for future portal logins.');"
+                            >
+                                Save New Application Number
+                            </button>
+                
+                        </div>
+                
+                    </form>
+                
+                </section>
+                
+                {% endif %}
 
                 <!-- APPLICATION STATUS -->
 
