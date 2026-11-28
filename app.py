@@ -2522,6 +2522,137 @@ def admin_application_details(application_id):
         "admin_application_details.html",
         application=application
     )
+
+# ============================================================
+# ADMIN EDIT APPROVED APPLICANT APPLICATION NUMBER
+# ============================================================
+
+@app.route(
+    "/admin/applications/<int:application_id>/application-number",
+    methods=["POST"]
+)
+def update_approved_application_number(application_id):
+
+    # Only authenticated administrators may change this value.
+    if not admin_required():
+        return redirect(url_for("admin_login"))
+
+    new_number = (
+        request.form.get("application_number", "")
+        .strip()
+        .upper()
+    )
+
+    # Validate the application number.
+    if (
+        not new_number
+        or len(new_number) > 50
+        or not all(char.isalnum() or char in "-_/" for char in new_number)
+    ):
+        flash(
+            "Enter a valid application number (letters, numbers, hyphens, underscores or slashes only; maximum 50 characters).",
+            "error"
+        )
+        return redirect(url_for(
+            "admin_application_details",
+            application_id=application_id
+        ))
+
+    conn = get_db()
+
+    try:
+        with conn.cursor() as cur:
+
+            # Find and lock the applicant's record.
+            cur.execute(
+                """
+                SELECT id, status, application_number
+                FROM applications
+                WHERE id = %s
+                FOR UPDATE
+                """,
+                (application_id,)
+            )
+
+            application = cur.fetchone()
+
+            if not application:
+                flash("Application not found.", "error")
+                return redirect(url_for("admin_applications"))
+
+            # Only approved applicants can have their numbers changed.
+            if (application["status"] or "").strip().lower() != "approved":
+                flash(
+                    "The application number can only be changed after the applicant has been approved.",
+                    "error"
+                )
+                return redirect(url_for(
+                    "admin_application_details",
+                    application_id=application_id
+                ))
+
+            # Check whether another applicant already uses this number.
+            cur.execute(
+                """
+                SELECT id
+                FROM applications
+                WHERE UPPER(application_number) = %s
+                  AND id <> %s
+                LIMIT 1
+                """,
+                (new_number, application_id)
+            )
+
+            duplicate = cur.fetchone()
+
+            if duplicate:
+                flash(
+                    "That application number is already assigned to another applicant. Please choose a different number.",
+                    "error"
+                )
+                return redirect(url_for(
+                    "admin_application_details",
+                    application_id=application_id
+                ))
+
+            # Update the application number.
+            cur.execute(
+                """
+                UPDATE applications
+                SET application_number = %s,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = %s
+                """,
+                (new_number, application_id)
+            )
+
+        conn.commit()
+
+        flash(
+            "Application number updated successfully. The applicant must use the new number for future portal logins.",
+            "success"
+        )
+
+    except Exception:
+        conn.rollback()
+
+        app.logger.exception(
+            "Error updating application number for application %s",
+            application_id
+        )
+
+        flash(
+            "Unable to update the application number. Please try again.",
+            "error"
+        )
+
+    finally:
+        conn.close()
+
+    return redirect(url_for(
+        "admin_application_details",
+        application_id=application_id
+    ))
 # ============================================================
 # ADMIN SEND MESSAGE TO APPLICANT
 # ============================================================
