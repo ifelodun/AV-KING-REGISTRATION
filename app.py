@@ -10665,6 +10665,35 @@ def admin_settings():
                         url_for("admin_settings")
                     )
 
+                # =================================================
+                # CHECK ADMIN USERNAME DUPLICATE
+                # =================================================
+                
+                admin_id = session.get("admin_id")
+                
+                if not admin_id:
+                    flash("Administrator session expired. Please log in again.", "error")
+                    return redirect(url_for("admin_login"))
+                
+                cur.execute(
+                    """
+                    SELECT id
+                    FROM admin_users
+                    WHERE LOWER(username) = LOWER(%s)
+                      AND id <> %s
+                    LIMIT 1
+                    """,
+                    (admin_username, admin_id)
+                )
+                
+                duplicate_admin = cur.fetchone()
+                
+                if duplicate_admin:
+                    flash(
+                        "This administrator username is already in use.",
+                        "error"
+                    )
+                    return redirect(url_for("admin_settings"))
 
                 # =================================================
                 # ADMIN PASSWORD
@@ -11171,7 +11200,45 @@ def admin_settings():
                                 settings_id
                             )
                         )
-
+                # =================================================
+                # UPDATE ACTUAL ADMIN LOGIN ACCOUNT
+                # =================================================
+                
+                if admin_password_hash:
+                
+                    cur.execute(
+                        """
+                        UPDATE admin_users
+                        SET
+                            username = %s,
+                            password_hash = %s
+                        WHERE id = %s
+                        """,
+                        (
+                            admin_username,
+                            admin_password_hash,
+                            admin_id
+                        )
+                    )
+                
+                else:
+                
+                    cur.execute(
+                        """
+                        UPDATE admin_users
+                        SET username = %s
+                        WHERE id = %s
+                        """,
+                        (
+                            admin_username,
+                            admin_id
+                        )
+                    )
+                
+                if cur.rowcount != 1:
+                    raise RuntimeError(
+                        "Administrator account could not be updated."
+                    )
 
                 # =================================================
                 # COMMIT
@@ -11179,7 +11246,9 @@ def admin_settings():
 
                 conn.commit()
 
-
+                # UPDATE CURRENT ADMIN SESSION
+                
+                session["admin_username"] = admin_username
                 # =================================================
                 # SUCCESS
                 # =================================================
