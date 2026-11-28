@@ -2501,20 +2501,49 @@ def admin_application_details(application_id):
 
 
     # ============================================================
+    # ============================================================
     # APPLICATION NOT FOUND
     # ============================================================
-
+    
     if not application:
-
+    
         flash(
             "Application not found.",
             "error"
         )
-
+    
         return redirect(
             url_for("admin_applications")
         )
-
+    
+    
+    # ============================================================
+    # UPDATE APPLICANT DEPARTMENT
+    # ============================================================
+    
+    department_value = request.form.get(
+        "department",
+        ""
+    ).strip()
+    
+    cur.execute(
+        """
+        UPDATE applications
+        SET
+            department = CASE
+                WHEN NULLIF(BTRIM(%s), '') IS NOT NULL
+                THEN BTRIM(%s)
+                ELSE department
+            END,
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = %s
+        """,
+        (
+            department_value,
+            department_value,
+            application_id
+        )
+    )
 
     # ============================================================
     # RENDER APPLICATION DETAILS
