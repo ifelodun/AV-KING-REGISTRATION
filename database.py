@@ -1071,6 +1071,16 @@ def init_db():
             )
 
 
+            # =========================================================
+            # AUTHORISED SIGNATURE COLUMN
+            # =========================================================
+
+            cur.execute("""
+                ALTER TABLE company_settings
+                ADD COLUMN IF NOT EXISTS signature_url TEXT
+            """)
+
+
             # =====================================================
             # DAMAGE PAYMENT PORTAL TABLES
             # =====================================================
