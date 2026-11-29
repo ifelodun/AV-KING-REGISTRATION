@@ -9406,86 +9406,50 @@ def _load_id_card_image(image_value, width, height):
         return None
 
 
-
 def build_worker_id_card_pdf(application_id):
-
+    """Create exactly two ID-card pages: front and back."""
     conn = get_db()
-
     try:
         with conn.cursor() as cur:
-
-            cur.execute(
-                """
-                SELECT
-                    a.*,
-                    cs.company_name,
-                    cs.company_address,
-                    cs.company_phone,
-                    cs.company_email,
-                    cs.logo AS company_logo
-
+            cur.execute("""
+                SELECT a.*,
+                       cs.company_name, cs.company_address,
+                       cs.company_phone, cs.company_email,
+                       cs.logo AS company_logo
                 FROM applications a
-
                 LEFT JOIN (
-                    SELECT
-                        company_name,
-                        company_address,
-                        company_phone,
-                        company_email,
-                        logo
-                    FROM company_settings
-                    ORDER BY id DESC
-                    LIMIT 1
+                    SELECT company_name, company_address, company_phone,
+                           company_email, logo
+                    FROM company_settings ORDER BY id DESC LIMIT 1
                 ) cs ON TRUE
-
-                WHERE a.id = %s
-                LIMIT 1
-                """,
-                (application_id,)
-            )
-
+                WHERE a.id = %s LIMIT 1
+            """, (application_id,))
             application = cur.fetchone()
 
             if not application:
                 return None, None
 
-            if str(application["status"] or "").strip().lower() != "approved":
+            if str(application.get("status") or "").strip().lower() != "approved":
                 return None, application
 
-            # Ensure older approved records also have a Worker ID.
             if not application.get("worker_id"):
-
-                cur.execute(
-                    """
+                cur.execute("""
                     UPDATE applications
-
-                    SET
-                        worker_id = COALESCE(
+                    SET worker_id = COALESCE(
                             worker_id,
-                            'WK-' ||
-                            TO_CHAR(CURRENT_DATE, 'YYYY') ||
+                            'WK-' || TO_CHAR(CURRENT_DATE, 'YYYY') ||
                             '-' || LPAD(id::TEXT, 6, '0')
                         ),
-
                         worker_id_issued_at = COALESCE(
-                            worker_id_issued_at,
-                            CURRENT_TIMESTAMP
+                            worker_id_issued_at, CURRENT_TIMESTAMP
                         ),
-
                         department = COALESCE(
                             NULLIF(BTRIM(department), ''),
                             position_applied
                         )
-
                     WHERE id = %s
-
-                    RETURNING
-                        worker_id,
-                        worker_id_issued_at,
-                        department
-                    """,
-                    (application_id,)
-                )
+                    RETURNING worker_id, worker_id_issued_at, department
+                """, (application_id,))
 
                 issued = cur.fetchone()
 
@@ -9499,522 +9463,582 @@ def build_worker_id_card_pdf(application_id):
     finally:
         conn.close()
 
-    worker_id = application.get("application_number")
+    application_number = application.get("application_number") or ""
 
-    if not worker_id:
+    if not application_number:
         raise RuntimeError("Application number could not be found.")
 
-    # COMPANY INFORMATION
-    company_name = (
-        application.get("company_name")
-        or COMPANY_NAME
-        or "Company"
-    )
-
-    company_address = (
-        application.get("company_address")
-        or COMPANY_ADDRESS
-        or ""
-    )
-
-    company_logo = application.get("company_logo")
+    company_name = application.get("company_name") or COMPANY_NAME
+    company_address = application.get("company_address") or COMPANY_ADDRESS
     company_phone = application.get("company_phone") or COMPANY_PHONE
     company_email = application.get("company_email") or COMPANY_EMAIL
+    company_logo = application.get("company_logo")
 
-    # WORKER INFORMATION
     full_name = " ".join(
-        part for part in [
+        str(v).strip()
+        for v in (
             application.get("first_name"),
             application.get("middle_name"),
             application.get("last_name")
-        ]
-        if part
-    ).strip()
+        )
+        if v and str(v).strip()
+    ) or "Staff Member"
 
     position = application.get("position_applied") or "Staff"
-
-    department = (
-        application.get("department")
-        or position
-        or "Not Assigned"
-    )
+    department = application.get("department") or position
 
     issued_at = application.get("worker_id_issued_at")
 
-    if issued_at and hasattr(issued_at, "strftime"):
-        issued_date = issued_at.strftime("%d %b %Y")
-    else:
-        issued_date = datetime.now().strftime("%d %b %Y")
-
-    # WORKER PHOTOGRAPH
-    passport_source = (
-        application.get("passport_url")
-        or application.get("passport_filename")
+    issued_date = (
+        issued_at.strftime("%d %b %Y")
+        if issued_at and hasattr(issued_at, "strftime")
+        else datetime.now().strftime("%d %b %Y")
     )
 
-    passport_image = _load_id_card_image(
-        passport_source,
+    logo = _load_id_card_image(
+        company_logo, 9 * mm, 9 * mm
+    )
+
+    photo = _load_id_card_image(
+        application.get("passport_url")
+        or application.get("passport_filename"),
         20 * mm,
         25 * mm
     )
 
-    if passport_image is None:
-        passport_image = Paragraph(
-            "<b>PHOTO</b>",
-            ParagraphStyle(
-                "IDPhotoPlaceholder",
-                fontName="Helvetica-Bold",
-                fontSize=7,
-                alignment=TA_CENTER
-            )
-        )
-
-    # COMPANY LOGO
-    logo_image = _load_id_card_image(
-        company_logo,
-        10 * mm,
-        10 * mm
-    )
-
-    if logo_image is None:
-        logo_image = Paragraph(
-            "<b>ID</b>",
-            ParagraphStyle(
-                "IDLogoPlaceholder",
-                fontName="Helvetica-Bold",
-                fontSize=8,
-                textColor=colors.white,
-                alignment=TA_CENTER
-            )
-        )
-
-    # COMPANY LOGO WATERMARK
-    watermark_reader = None
+    watermark = None
 
     try:
         if company_logo:
+            value = str(company_logo).strip()
 
-            if str(company_logo).startswith(("http://", "https://")):
-
-                watermark_response = requests.get(
-                    company_logo,
-                    timeout=10
-                )
-
-                watermark_response.raise_for_status()
-
-                watermark_reader = ImageReader(
-                    BytesIO(watermark_response.content)
-                )
+            if value.startswith(("http://", "https://")):
+                response = requests.get(value, timeout=10)
+                response.raise_for_status()
+                watermark = ImageReader(BytesIO(response.content))
 
             else:
-
-                watermark_path = os.path.join(
+                path = os.path.join(
                     app.root_path,
                     "static",
                     "uploads",
-                    os.path.basename(str(company_logo))
+                    os.path.basename(value)
                 )
 
-                if os.path.isfile(watermark_path):
-                    watermark_reader = ImageReader(watermark_path)
+                if os.path.isfile(path):
+                    watermark = ImageReader(path)
 
     except Exception:
         app.logger.warning(
-            "Unable to load company logo watermark.",
+            "Unable to load ID card watermark.",
             exc_info=True
         )
 
-    # STANDARD ID CARD DIMENSIONS
-    card_width = 86 * mm
-    card_height = 54 * mm
-    inner_width = card_width - (6 * mm)
+    # ID CARD DIMENSIONS
+    width = 86 * mm
+    height = 54 * mm
 
-    def draw_company_watermark(canvas, doc):
+    green = colors.HexColor("#006B3C")
+    dark = colors.HexColor("#173D27")
+    mid = colors.HexColor("#38734D")
+    pale = colors.HexColor("#E8F5E9")
+    border = colors.HexColor("#C8E6C9")
 
-        if watermark_reader:
+    buffer = BytesIO()
 
-            canvas.saveState()
-
-            canvas.setFillAlpha(0.10)
-
-            canvas.drawImage(
-                watermark_reader,
-                card_width / 2 - 17 * mm,
-                card_height / 2 - 17 * mm,
-                width=34 * mm,
-                height=34 * mm,
-                preserveAspectRatio=True,
-                anchor="c",
-                mask="auto"
-            )
-
-            canvas.restoreState()
-
-    pdf_buffer = BytesIO()
-
-    document = SimpleDocTemplate(
-        pdf_buffer,
-        pagesize=(card_width, card_height),
-        rightMargin=3 * mm,
-        leftMargin=3 * mm,
-        topMargin=2.5 * mm,
-        bottomMargin=2.5 * mm
+    pdf = pdfcanvas.Canvas(
+        buffer,
+        pagesize=(width, height)
     )
 
-    # FRONT PAGE STYLES
+    pdf.setTitle(f"{application_number} Worker ID Card")
+
+    # CARD BACKGROUND AND WATERMARK
+    def background():
+
+        pdf.setFillColor(colors.white)
+        pdf.rect(
+            0, 0, width, height,
+            fill=1, stroke=0
+        )
+
+        pdf.setStrokeColor(green)
+        pdf.setLineWidth(1)
+
+        pdf.roundRect(
+            1.5 * mm,
+            1.5 * mm,
+            width - 3 * mm,
+            height - 3 * mm,
+            2 * mm,
+            fill=0,
+            stroke=1
+        )
+
+        if watermark:
+            pdf.saveState()
+
+            try:
+                pdf.setFillAlpha(0.09)
+
+                pdf.drawImage(
+                    watermark,
+                    width / 2 - 14 * mm,
+                    height / 2 - 14 * mm,
+                    width=28 * mm,
+                    height=28 * mm,
+                    preserveAspectRatio=True,
+                    mask="auto"
+                )
+
+            except Exception:
+                pass
+
+            pdf.restoreState()
+
+    # DRAW TEXT
+    def para(text, style, x, top, max_width):
+
+        item = Paragraph(text, style)
+
+        _, h = item.wrap(
+            max_width,
+            height
+        )
+
+        item.drawOn(
+            pdf,
+            x,
+            top - h
+        )
+
+        return h
+
+    # DRAW PHOTO OR PLACEHOLDER
+    def image_or_placeholder(item, x, y, w, h, label):
+
+        if item:
+            item.wrapOn(pdf, w, h)
+            item.drawOn(pdf, x, y)
+
+        else:
+            pdf.setFillColor(pale)
+            pdf.setStrokeColor(border)
+
+            pdf.roundRect(
+                x, y, w, h,
+                1 * mm,
+                fill=1,
+                stroke=1
+            )
+
+            pdf.setFillColor(mid)
+            pdf.setFont("Helvetica-Bold", 6)
+
+            pdf.drawCentredString(
+                x + w / 2,
+                y + h / 2 - 2,
+                label
+            )
+
+    # ==================================================
+    # PAGE 1: FRONT OF ID CARD
+    # ==================================================
+
+    background()
+
+    hx = 3 * mm
+    hy = height - 13.5 * mm
+    hw = width - 6 * mm
+    hh = 10.5 * mm
+
+    pdf.setFillColor(green)
+
+    pdf.roundRect(
+        hx, hy, hw, hh,
+        1 * mm,
+        fill=1,
+        stroke=0
+    )
+
+    image_or_placeholder(
+        logo,
+        4.5 * mm,
+        hy + 0.7 * mm,
+        9 * mm,
+        9 * mm,
+        "AV"
+    )
+
     company_style = ParagraphStyle(
-        "IDCompany",
+        "FrontCompany",
         fontName="Helvetica-Bold",
-        fontSize=7.2,
-        leading=8.2,
+        fontSize=7,
+        leading=8,
         textColor=colors.white
     )
 
     address_style = ParagraphStyle(
-        "IDAddress",
+        "FrontAddress",
         fontName="Helvetica",
-        fontSize=5,
-        leading=6,
-        textColor=colors.HexColor("#E8F5E9")
+        fontSize=4.2,
+        leading=5,
+        textColor=pale
+    )
+
+    para(
+        escape(str(company_name)),
+        company_style,
+        15 * mm,
+        hy + 8.2 * mm,
+        67 * mm
+    )
+
+    para(
+        escape(str(company_address)),
+        address_style,
+        15 * mm,
+        hy + 4.5 * mm,
+        67 * mm
     )
 
     name_style = ParagraphStyle(
-        "IDName",
+        "FrontName",
         fontName="Helvetica-Bold",
-        fontSize=8.5,
-        leading=10,
-        textColor=colors.HexColor("#173D27")
+        fontSize=8,
+        leading=9,
+        textColor=dark
     )
 
     label_style = ParagraphStyle(
-        "IDLabel",
+        "FrontLabel",
         fontName="Helvetica-Bold",
-        fontSize=5.1,
-        leading=6,
-        textColor=colors.HexColor("#38734D")
+        fontSize=4.5,
+        leading=5,
+        textColor=mid
     )
 
     value_style = ParagraphStyle(
-        "IDValue",
+        "FrontValue",
         fontName="Helvetica-Bold",
-        fontSize=6.4,
-        leading=7.5,
-        textColor=colors.HexColor("#173D27")
+        fontSize=5.6,
+        leading=6.3,
+        textColor=dark
     )
 
-    footer_style = ParagraphStyle(
-        "IDFooter",
+    x = 5 * mm
+    y = height - 16 * mm
+    text_w = 51 * mm
+
+    y -= para(
+        escape(full_name),
+        name_style,
+        x, y, text_w
+    ) + 1 * mm
+
+    for label, value in (
+        ("APPLICATION NUMBER", application_number),
+        ("POSITION", position),
+        ("DEPARTMENT", department),
+        ("DATE ISSUED", issued_date)
+    ):
+
+        y -= para(
+            label,
+            label_style,
+            x, y, text_w
+        ) + 0.1 * mm
+
+        y -= para(
+            escape(str(value)),
+            value_style,
+            x, y, text_w
+        ) + 0.9 * mm
+
+    # WORKER PHOTO
+    pdf.setStrokeColor(border)
+
+    pdf.roundRect(
+        60.4 * mm,
+        13.4 * mm,
+        21.2 * mm,
+        26.2 * mm,
+        1 * mm,
+        fill=0,
+        stroke=1
+    )
+
+    image_or_placeholder(
+        photo,
+        61 * mm,
+        14 * mm,
+        20 * mm,
+        25 * mm,
+        "PHOTO"
+    )
+
+    # AVKING SIGNATURE
+    pdf.setStrokeColor(border)
+
+    pdf.line(
+        5 * mm,
+        9.5 * mm,
+        35 * mm,
+        9.5 * mm
+    )
+
+    pdf.setFillColor(green)
+    pdf.setFont("Helvetica-Oblique", 9)
+
+    pdf.drawString(
+        5 * mm,
+        5.8 * mm,
+        "Avking"
+    )
+
+    pdf.setFillColor(mid)
+    pdf.setFont("Helvetica", 4)
+
+    pdf.drawString(
+        5 * mm,
+        3.8 * mm,
+        "AUTHORISED SIGNATURE"
+    )
+
+    pdf.setFont("Helvetica-Bold", 4.5)
+
+    pdf.drawRightString(
+        width - 5 * mm,
+        5.5 * mm,
+        "OFFICIAL STAFF IDENTIFICATION CARD"
+    )
+
+    # FINISH FRONT PAGE
+    pdf.showPage()
+
+    # ==================================================
+    # PAGE 2: BACK OF ID CARD
+    # ==================================================
+
+    background()
+
+    by = height - 12.5 * mm
+
+    pdf.setFillColor(green)
+
+    pdf.roundRect(
+        3 * mm,
+        by,
+        width - 6 * mm,
+        9.5 * mm,
+        1 * mm,
+        fill=1,
+        stroke=0
+    )
+
+    title_style = ParagraphStyle(
+        "BackTitle",
         fontName="Helvetica-Bold",
-        fontSize=5.2,
-        alignment=TA_CENTER,
-        textColor=colors.HexColor("#38734D")
-    )
-
-    # FRONT HEADER
-    header = Table(
-        [[
-            logo_image,
-            [
-                Paragraph(escape(str(company_name)), company_style),
-                Paragraph(escape(str(company_address)), address_style)
-            ]
-        ]],
-        colWidths=[13 * mm, inner_width - (13 * mm)],
-        rowHeights=[12 * mm]
-    )
-
-    header.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#006B3C")),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 2 * mm),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 2 * mm),
-        ("TOPPADDING", (0, 0), (-1, -1), 1 * mm),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 1 * mm)
-    ]))
-
-    # EMPLOYEE DETAILS
-    employee_details = [
-        Paragraph(escape(str(full_name)), name_style),
-        Spacer(1, 1.2 * mm),
-
-        Paragraph("APPLICATION NUMBER", label_style),
-        Paragraph(escape(str(worker_id)), value_style),
-        Spacer(1, 0.8 * mm),
-
-        Paragraph("POSITION", label_style),
-        Paragraph(escape(str(position)), value_style),
-        Spacer(1, 0.8 * mm),
-
-        Paragraph("DEPARTMENT", label_style),
-        Paragraph(escape(str(department)), value_style),
-        Spacer(1, 0.8 * mm),
-
-        Paragraph("DATE ISSUED", label_style),
-        Paragraph(escape(str(issued_date)), value_style)
-    ]
-
-    body = Table(
-        [[employee_details, passport_image]],
-        colWidths=[inner_width - (23 * mm), 23 * mm],
-        rowHeights=[31 * mm]
-    )
-
-    body.setStyle(TableStyle([
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("ALIGN", (1, 0), (1, 0), "CENTER"),
-        ("BOX", (1, 0), (1, 0), 0.6, colors.HexColor("#C8E6C9")),
-        ("LEFTPADDING", (0, 0), (-1, -1), 1.5 * mm),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 1.5 * mm),
-        ("TOPPADDING", (0, 0), (-1, -1), 1 * mm),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 1 * mm)
-    ]))
-
-    footer = Paragraph(
-        "OFFICIAL STAFF IDENTIFICATION CARD",
-        footer_style
-    )
-
-    # AVKING TYPED SIGNATURE
-    signature_name_style = ParagraphStyle(
-        "IDSignatureName",
-        fontName="Helvetica-Oblique",
-        fontSize=9,
-        leading=9,
-        alignment=TA_CENTER,
-        textColor=colors.HexColor("#006B3C")
-    )
-
-    signature_caption_style = ParagraphStyle(
-        "IDSignatureCaption",
-        fontName="Helvetica",
-        fontSize=4,
-        leading=4.5,
-        alignment=TA_CENTER,
-        textColor=colors.HexColor("#38734D")
-    )
-
-    signature_block = [
-        Paragraph("Avking", signature_name_style),
-        Paragraph("AUTHORISED SIGNATURE", signature_caption_style)
-    ]
-
-    footer_area = Table(
-        [[footer, signature_block]],
-        colWidths=[inner_width - 23 * mm, 23 * mm],
-        rowHeights=[5 * mm]
-    )
-
-    footer_area.setStyle(TableStyle([
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("ALIGN", (1, 0), (1, 0), "CENTER"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 0),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-        ("TOPPADDING", (0, 0), (-1, -1), 0),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 0)
-    ]))
-
-    # BACK PAGE STYLES
-    back_title_style = ParagraphStyle(
-        "IDBackTitle",
-        fontName="Helvetica-Bold",
-        fontSize=8.2,
-        leading=9.2,
+        fontSize=7,
+        leading=8,
         alignment=TA_CENTER,
         textColor=colors.white
     )
 
-    back_subtitle_style = ParagraphStyle(
-        "IDBackSubtitle",
+    sub_style = ParagraphStyle(
+        "BackSub",
         fontName="Helvetica",
-        fontSize=4.7,
-        leading=5.5,
+        fontSize=4.1,
+        leading=5,
         alignment=TA_CENTER,
-        textColor=colors.HexColor("#E8F5E9")
+        textColor=pale
     )
 
-    back_heading_style = ParagraphStyle(
-        "IDBackHeading",
+    para(
+        escape(str(company_name)).upper(),
+        title_style,
+        5 * mm,
+        by + 7.2 * mm,
+        width - 10 * mm
+    )
+
+    para(
+        "OFFICIAL STAFF IDENTIFICATION | COMPANY CONTACT",
+        sub_style,
+        5 * mm,
+        by + 3.5 * mm,
+        width - 10 * mm
+    )
+
+    # COMPANY PHONE
+    py = 29.5 * mm
+
+    pdf.setFillColor(pale)
+    pdf.setStrokeColor(colors.HexColor("#81C784"))
+
+    pdf.roundRect(
+        5 * mm,
+        py,
+        width - 10 * mm,
+        9.5 * mm,
+        1 * mm,
+        fill=1,
+        stroke=1
+    )
+
+    phone_label = ParagraphStyle(
+        "PhoneLabel",
         fontName="Helvetica-Bold",
-        fontSize=5.8,
-        leading=6.8,
-        textColor=colors.HexColor("#006B3C")
-    )
-
-    back_text_style = ParagraphStyle(
-        "IDBackText",
-        fontName="Helvetica",
-        fontSize=5.1,
-        leading=6.4,
-        textColor=colors.HexColor("#294B35")
-    )
-
-    back_phone_style = ParagraphStyle(
-        "IDBackPhone",
-        fontName="Helvetica-Bold",
-        fontSize=8,
-        leading=9,
+        fontSize=4.4,
+        leading=5,
         alignment=TA_CENTER,
-        textColor=colors.HexColor("#006B3C")
+        textColor=mid
     )
 
-    # BACK HEADER
-    back_header = Table(
-        [
-            [Paragraph(
-                escape(str(company_name)).upper(),
-                back_title_style
-            )],
-            [Paragraph(
-                "OFFICIAL STAFF IDENTIFICATION | COMPANY CONTACT",
-                back_subtitle_style
-            )]
-        ],
-        colWidths=[inner_width],
-        rowHeights=[6 * mm, 3.5 * mm]
+    phone_value = ParagraphStyle(
+        "PhoneValue",
+        fontName="Helvetica-Bold",
+        fontSize=7.2,
+        leading=8,
+        alignment=TA_CENTER,
+        textColor=green
     )
 
-    back_header.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#006B3C")),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 2 * mm),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 2 * mm),
-        ("TOPPADDING", (0, 0), (-1, -1), 0.4 * mm),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 0.4 * mm)
-    ]))
-
-    # COMPANY PHONE NUMBER
-    phone_panel = Table(
-        [
-            [Paragraph(
-                "COMPANY PHONE NUMBER",
-                back_heading_style
-            )],
-            [Paragraph(
-                escape(str(company_phone or "Not provided")),
-                back_phone_style
-            )]
-        ],
-        colWidths=[inner_width - 4 * mm],
-        rowHeights=[3.5 * mm, 5.5 * mm]
+    para(
+        "COMPANY PHONE NUMBER",
+        phone_label,
+        7 * mm,
+        py + 8 * mm,
+        width - 14 * mm
     )
 
-    phone_panel.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#E8F5E9")),
-        ("BOX", (0, 0), (-1, -1), 0.7, colors.HexColor("#81C784")),
-        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 2 * mm),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 2 * mm),
-        ("TOPPADDING", (0, 0), (-1, -1), 0.2 * mm),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 0.2 * mm)
-    ]))
-
-    # COMPANY INFORMATION
-    company_contact = [
-        Paragraph(
-            "COMPANY INFORMATION",
-            back_heading_style
-        ),
-        Spacer(1, 0.7 * mm),
-        Paragraph(
-            "Email: " + escape(str(company_email or "Not provided")),
-            back_text_style
-        ),
-        Spacer(1, 0.5 * mm),
-        Paragraph(
-            "Address: " + escape(str(company_address or "Not provided")),
-            back_text_style
-        )
-    ]
-
-    # CARDHOLDER NOTICE
-    card_policy = [
-        Paragraph(
-            "CARD HOLDER NOTICE",
-            back_heading_style
-        ),
-        Spacer(1, 0.7 * mm),
-        Paragraph(
-            "This card is issued solely to the staff member named "
-            "on the front for official identification while "
-            "performing authorised duties.",
-            back_text_style
-        ),
-        Spacer(1, 0.7 * mm),
-        Paragraph(
-            "This card remains the property of the company and "
-            "must be returned when employment ends or whenever "
-            "Management requests it. If found, please return it "
-            "to the company.",
-            back_text_style
-        )
-    ]
+    para(
+        escape(str(company_phone or "Not provided")),
+        phone_value,
+        7 * mm,
+        py + 4.5 * mm,
+        width - 14 * mm
+    )
 
     # TWO-COLUMN INFORMATION PANEL
-    details_panel = Table(
-        [[company_contact, card_policy]],
-        colWidths=[
-            (inner_width - 4 * mm) * 0.48,
-            (inner_width - 4 * mm) * 0.52
-        ],
-        rowHeights=[20 * mm]
+    px = 4.5 * mm
+    pbottom = 7.5 * mm
+    pw = width - 9 * mm
+    ph = 20.5 * mm
+
+    pdf.setFillColor(colors.white)
+    pdf.setStrokeColor(border)
+
+    pdf.roundRect(
+        px, pbottom, pw, ph,
+        1 * mm,
+        fill=1,
+        stroke=1
     )
 
-    details_panel.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FFFFFF")),
-        ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#C8E6C9")),
-        ("LINEBEFORE", (1, 0), (1, 0), 0.5, colors.HexColor("#C8E6C9")),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("LEFTPADDING", (0, 0), (-1, -1), 1.5 * mm),
-        ("RIGHTPADDING", (0, 0), (-1, -1), 1.5 * mm),
-        ("TOPPADDING", (0, 0), (-1, -1), 1.2 * mm),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 1 * mm)
-    ]))
+    divider = px + pw * 0.48
+
+    pdf.line(
+        divider,
+        pbottom + 1.5 * mm,
+        divider,
+        pbottom + ph - 1.5 * mm
+    )
+
+    heading = ParagraphStyle(
+        "BackHeading",
+        fontName="Helvetica-Bold",
+        fontSize=5,
+        leading=6,
+        textColor=green
+    )
+
+    body = ParagraphStyle(
+        "BackBody",
+        fontName="Helvetica",
+        fontSize=4.35,
+        leading=5.5,
+        textColor=dark
+    )
+
+    lx = px + 1.5 * mm
+    lw = divider - px - 3 * mm
+
+    rx = divider + 1.5 * mm
+    rw = px + pw - divider - 3 * mm
+
+    # COMPANY INFORMATION
+    cy = pbottom + ph - 2 * mm
+
+    cy -= para(
+        "COMPANY INFORMATION",
+        heading,
+        lx, cy, lw
+    ) + 0.8 * mm
+
+    cy -= para(
+        "Email: " + escape(str(company_email or "Not provided")),
+        body,
+        lx, cy, lw
+    ) + 0.8 * mm
+
+    para(
+        "Address: " + escape(str(company_address or "Not provided")),
+        body,
+        lx, cy, lw
+    )
+
+    # CARDHOLDER NOTICE
+    ry = pbottom + ph - 2 * mm
+
+    ry -= para(
+        "CARD HOLDER NOTICE",
+        heading,
+        rx, ry, rw
+    ) + 0.8 * mm
+
+    ry -= para(
+        "This card is issued to the staff member named on the front "
+        "for official identification while performing authorised duties.",
+        body,
+        rx, ry, rw
+    ) + 0.8 * mm
+
+    para(
+        "This card remains company property and must be returned "
+        "when employment ends or when Management requests it. If found, "
+        "please return it to the company.",
+        body,
+        rx, ry, rw
+    )
 
     # BACK FOOTER
-    back_footer = Paragraph(
-        "IF THIS CARD IS FOUND, PLEASE CONTACT THE COMPANY: "
-        + escape(str(company_phone or "Company contact unavailable")),
-        ParagraphStyle(
-            "IDBackFooter",
-            fontName="Helvetica-Bold",
-            fontSize=4.5,
-            leading=5.5,
-            alignment=TA_CENTER,
-            textColor=colors.HexColor("#38734D")
-        )
+    back_footer = ParagraphStyle(
+        "BackFooter",
+        fontName="Helvetica-Bold",
+        fontSize=4,
+        leading=4.8,
+        alignment=TA_CENTER,
+        textColor=mid
     )
 
-    # BUILD FRONT AND BACK OF THE ID CARD
-    document.build(
-        [
-            # FRONT OF ID CARD
-            header,
-            Spacer(1, 1.2 * mm),
-            body,
-            Spacer(1, 0.8 * mm),
-            footer_area,
-
-            PageBreak(),
-
-            # BACK OF ID CARD
-            back_header,
-            Spacer(1, 1.2 * mm),
-            phone_panel,
-            Spacer(1, 1 * mm),
-            details_panel,
-            Spacer(1, 0.8 * mm),
-            back_footer
-        ],
-        onFirstPage=draw_company_watermark,
-        onLaterPages=draw_company_watermark
+    para(
+        "IF FOUND, PLEASE CONTACT: "
+        + escape(str(company_phone or "Company")),
+        back_footer,
+        5 * mm,
+        5.8 * mm,
+        width - 10 * mm
     )
 
-    pdf_buffer.seek(0)
+    # FINISH SECOND AND FINAL PAGE
+    pdf.showPage()
+    pdf.save()
 
-    return pdf_buffer, application
+    buffer.seek(0)
+
+    return buffer, application
+
 
 
 # ============================================================
