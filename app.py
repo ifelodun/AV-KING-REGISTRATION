@@ -15,6 +15,7 @@ from werkzeug.security import (
     check_password_hash
 )
 from reportlab.pdfgen import canvas as pdfcanvas
+from reportlab.pdfgen import canvas as pdfcanvas
 from reportlab.lib.utils import ImageReader
 from xml.sax.saxutils import escape
 from datetime import datetime, timedelta
