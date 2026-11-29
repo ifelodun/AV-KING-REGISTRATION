@@ -9579,8 +9579,62 @@ def build_worker_id_card_pdf(application_id):
                 textColor=colors.white,
                 alignment=TA_CENTER
             )
+            )
+    # ------------------------------------------------
+    # COMPANY LOGO WATERMARK
+    # ------------------------------------------------
+    
+    watermark_reader = None
+    
+    try:
+        if company_logo:
+            if str(company_logo).startswith(("http://", "https://")):
+                watermark_response = requests.get(
+                    company_logo,
+                    timeout=10
+                )
+                watermark_response.raise_for_status()
+    
+                watermark_reader = ImageReader(
+                    BytesIO(watermark_response.content)
+                )
+    
+            else:
+                watermark_path = os.path.join(
+                    app.root_path,
+                    "static",
+                    "uploads",
+                    os.path.basename(str(company_logo))
+                )
+    
+                if os.path.isfile(watermark_path):
+                    watermark_reader = ImageReader(watermark_path)
+    
+    except Exception:
+        app.logger.warning(
+            "Unable to load company logo watermark.",
+            exc_info=True
         )
-
+    
+    
+    def draw_company_watermark(canvas, doc):
+        if watermark_reader:
+            canvas.saveState()
+    
+            canvas.setFillAlpha(0.10)
+    
+            canvas.drawImage(
+                watermark_reader,
+                card_width / 2 - 17 * mm,
+                card_height / 2 - 17 * mm,
+                width=34 * mm,
+                height=34 * mm,
+                preserveAspectRatio=True,
+                anchor="c",
+                mask="auto"
+            )
+    
+            canvas.restoreState()
     # Standard ID card dimensions
     card_width = 86 * mm
     card_height = 54 * mm
@@ -9705,6 +9759,182 @@ def build_worker_id_card_pdf(application_id):
     footer = Paragraph(
         "OFFICIAL STAFF IDENTIFICATION CARD",
         footer_style
+    )
+
+    # ---------------------------------------------------------
+    # BACK OF ID CARD - PROFESSIONAL DESIGN
+    # ---------------------------------------------------------
+
+    back_title_style = ParagraphStyle(
+        "IDBackTitle",
+        fontName="Helvetica-Bold",
+        fontSize=8.2,
+        leading=9.2,
+        alignment=TA_CENTER,
+        textColor=colors.white
+    )
+
+    back_subtitle_style = ParagraphStyle(
+        "IDBackSubtitle",
+        fontName="Helvetica",
+        fontSize=4.7,
+        leading=5.5,
+        alignment=TA_CENTER,
+        textColor=colors.HexColor("#dbeafe")
+    )
+
+    back_heading_style = ParagraphStyle(
+        "IDBackHeading",
+        fontName="Helvetica-Bold",
+        fontSize=5.8,
+        leading=6.8,
+        textColor=colors.HexColor("#12304a")
+    )
+
+    back_text_style = ParagraphStyle(
+        "IDBackText",
+        fontName="Helvetica",
+        fontSize=5.1,
+        leading=6.4,
+        textColor=colors.HexColor("#334155")
+    )
+
+    back_phone_style = ParagraphStyle(
+        "IDBackPhone",
+        fontName="Helvetica-Bold",
+        fontSize=8,
+        leading=9,
+        alignment=TA_CENTER,
+        textColor=colors.HexColor("#12304a")
+    )
+
+    # COMPANY HEADER
+    back_header = Table(
+        [
+            [Paragraph(
+                escape(str(company_name)).upper(),
+                back_title_style
+            )],
+            [Paragraph(
+                "OFFICIAL STAFF IDENTIFICATION | COMPANY CONTACT",
+                back_subtitle_style
+            )]
+        ],
+        colWidths=[inner_width],
+        rowHeights=[6 * mm, 3.5 * mm]
+    )
+
+    back_header.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#12304a")),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 2 * mm),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 2 * mm),
+        ("TOPPADDING", (0, 0), (-1, -1), 0.4 * mm),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 0.4 * mm)
+    ]))
+
+    # PROMINENT COMPANY PHONE NUMBER
+    phone_panel = Table(
+        [
+            [Paragraph(
+                "COMPANY PHONE NUMBER",
+                back_heading_style
+            )],
+            [Paragraph(
+                escape(str(company_phone or "Not provided")),
+                back_phone_style
+            )]
+        ],
+        colWidths=[inner_width - 4 * mm],
+        rowHeights=[3.5 * mm, 5.5 * mm]
+    )
+
+    phone_panel.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#e8f1f8")),
+        ("BOX", (0, 0), (-1, -1), 0.7, colors.HexColor("#9bbbd1")),
+        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 2 * mm),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 2 * mm),
+        ("TOPPADDING", (0, 0), (-1, -1), 0.2 * mm),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 0.2 * mm)
+    ]))
+
+    # COMPANY INFORMATION
+    company_contact = [
+        Paragraph(
+            "COMPANY INFORMATION",
+            back_heading_style
+        ),
+        Spacer(1, 0.7 * mm),
+        Paragraph(
+            "Email: " + escape(str(company_email or "Not provided")),
+            back_text_style
+        ),
+        Spacer(1, 0.5 * mm),
+        Paragraph(
+            "Address: " + escape(str(company_address or "Not provided")),
+            back_text_style
+        )
+    ]
+
+    # CARDHOLDER NOTICE
+    card_policy = [
+        Paragraph(
+            "CARD HOLDER NOTICE",
+            back_heading_style
+        ),
+        Spacer(1, 0.7 * mm),
+        Paragraph(
+            "This card is issued solely to the staff member named "
+            "on the front for official identification while "
+            "performing authorised duties.",
+            back_text_style
+        ),
+        Spacer(1, 0.7 * mm),
+        Paragraph(
+            "This card remains the property of the company and "
+            "must be returned when employment ends or whenever "
+            "Management requests it. If found, please return it "
+            "to the company.",
+            back_text_style
+        )
+    ]
+
+    # TWO-COLUMN INFORMATION PANEL
+    details_panel = Table(
+        [[company_contact, card_policy]],
+        colWidths=[
+            (inner_width - 4 * mm) * 0.48,
+            (inner_width - 4 * mm) * 0.52
+        ],
+        rowHeights=[20 * mm]
+    )
+
+    details_panel.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
+        ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+        ("LINEBEFORE", (1, 0), (1, 0), 0.5, colors.HexColor("#cbd5e1")),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 1.5 * mm),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 1.5 * mm),
+        ("TOPPADDING", (0, 0), (-1, -1), 1.2 * mm),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 1 * mm)
+    ]))
+
+    # BOTTOM CONTACT MESSAGE
+    back_footer = Paragraph(
+        "IF THIS CARD IS FOUND, PLEASE CONTACT THE COMPANY: "
+        + escape(str(company_phone or "Company contact unavailable")),
+        ParagraphStyle(
+            "IDBackFooter",
+            fontName="Helvetica-Bold",
+            fontSize=4.5,
+            leading=5.5,
+            alignment=TA_CENTER,
+            textColor=colors.HexColor("#475569")
+        )
     )
 
     document.build([
