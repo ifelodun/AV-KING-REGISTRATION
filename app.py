@@ -14,7 +14,7 @@ from werkzeug.security import (
     generate_password_hash,
     check_password_hash
 )
-
+from reportlab.lib.utils import ImageReader
 from xml.sax.saxutils import escape
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -9406,6 +9406,7 @@ def _load_id_card_image(image_value, width, height):
         return None
 
 
+
 def build_worker_id_card_pdf(application_id):
 
     conn = get_db()
@@ -9419,6 +9420,8 @@ def build_worker_id_card_pdf(application_id):
                     a.*,
                     cs.company_name,
                     cs.company_address,
+                    cs.company_phone,
+                    cs.company_email,
                     cs.logo AS company_logo
 
                 FROM applications a
@@ -9427,6 +9430,8 @@ def build_worker_id_card_pdf(application_id):
                     SELECT
                         company_name,
                         company_address,
+                        company_phone,
+                        company_email,
                         logo
                     FROM company_settings
                     ORDER BY id DESC
@@ -9495,11 +9500,11 @@ def build_worker_id_card_pdf(application_id):
         conn.close()
 
     worker_id = application.get("application_number")
-    
+
     if not worker_id:
         raise RuntimeError("Application number could not be found.")
 
-    # Company information
+    # COMPANY INFORMATION
     company_name = (
         application.get("company_name")
         or COMPANY_NAME
@@ -9513,8 +9518,10 @@ def build_worker_id_card_pdf(application_id):
     )
 
     company_logo = application.get("company_logo")
+    company_phone = application.get("company_phone") or COMPANY_PHONE
+    company_email = application.get("company_email") or COMPANY_EMAIL
 
-    # Worker information
+    # WORKER INFORMATION
     full_name = " ".join(
         part for part in [
             application.get("first_name"),
@@ -9539,7 +9546,7 @@ def build_worker_id_card_pdf(application_id):
     else:
         issued_date = datetime.now().strftime("%d %b %Y")
 
-    # Worker photograph
+    # WORKER PHOTOGRAPH
     passport_source = (
         application.get("passport_url")
         or application.get("passport_filename")
@@ -9562,7 +9569,7 @@ def build_worker_id_card_pdf(application_id):
             )
         )
 
-    # Company logo
+    # COMPANY LOGO
     logo_image = _load_id_card_image(
         company_logo,
         10 * mm,
@@ -9579,50 +9586,58 @@ def build_worker_id_card_pdf(application_id):
                 textColor=colors.white,
                 alignment=TA_CENTER
             )
-            )
-    # ------------------------------------------------
+        )
+
     # COMPANY LOGO WATERMARK
-    # ------------------------------------------------
-    
     watermark_reader = None
-    
+
     try:
         if company_logo:
+
             if str(company_logo).startswith(("http://", "https://")):
+
                 watermark_response = requests.get(
                     company_logo,
                     timeout=10
                 )
+
                 watermark_response.raise_for_status()
-    
+
                 watermark_reader = ImageReader(
                     BytesIO(watermark_response.content)
                 )
-    
+
             else:
+
                 watermark_path = os.path.join(
                     app.root_path,
                     "static",
                     "uploads",
                     os.path.basename(str(company_logo))
                 )
-    
+
                 if os.path.isfile(watermark_path):
                     watermark_reader = ImageReader(watermark_path)
-    
+
     except Exception:
         app.logger.warning(
             "Unable to load company logo watermark.",
             exc_info=True
         )
-    
-    
+
+    # STANDARD ID CARD DIMENSIONS
+    card_width = 86 * mm
+    card_height = 54 * mm
+    inner_width = card_width - (6 * mm)
+
     def draw_company_watermark(canvas, doc):
+
         if watermark_reader:
+
             canvas.saveState()
-    
+
             canvas.setFillAlpha(0.10)
-    
+
             canvas.drawImage(
                 watermark_reader,
                 card_width / 2 - 17 * mm,
@@ -9633,12 +9648,8 @@ def build_worker_id_card_pdf(application_id):
                 anchor="c",
                 mask="auto"
             )
-    
+
             canvas.restoreState()
-    # Standard ID card dimensions
-    card_width = 86 * mm
-    card_height = 54 * mm
-    inner_width = card_width - (6 * mm)
 
     pdf_buffer = BytesIO()
 
@@ -9651,6 +9662,7 @@ def build_worker_id_card_pdf(application_id):
         bottomMargin=2.5 * mm
     )
 
+    # FRONT PAGE STYLES
     company_style = ParagraphStyle(
         "IDCompany",
         fontName="Helvetica-Bold",
@@ -9664,7 +9676,7 @@ def build_worker_id_card_pdf(application_id):
         fontName="Helvetica",
         fontSize=5,
         leading=6,
-        textColor=colors.HexColor("#e5e7eb")
+        textColor=colors.HexColor("#E8F5E9")
     )
 
     name_style = ParagraphStyle(
@@ -9672,7 +9684,7 @@ def build_worker_id_card_pdf(application_id):
         fontName="Helvetica-Bold",
         fontSize=8.5,
         leading=10,
-        textColor=colors.HexColor("#111827")
+        textColor=colors.HexColor("#173D27")
     )
 
     label_style = ParagraphStyle(
@@ -9680,7 +9692,7 @@ def build_worker_id_card_pdf(application_id):
         fontName="Helvetica-Bold",
         fontSize=5.1,
         leading=6,
-        textColor=colors.HexColor("#64748b")
+        textColor=colors.HexColor("#38734D")
     )
 
     value_style = ParagraphStyle(
@@ -9688,7 +9700,7 @@ def build_worker_id_card_pdf(application_id):
         fontName="Helvetica-Bold",
         fontSize=6.4,
         leading=7.5,
-        textColor=colors.HexColor("#1f2937")
+        textColor=colors.HexColor("#173D27")
     )
 
     footer_style = ParagraphStyle(
@@ -9696,9 +9708,10 @@ def build_worker_id_card_pdf(application_id):
         fontName="Helvetica-Bold",
         fontSize=5.2,
         alignment=TA_CENTER,
-        textColor=colors.HexColor("#475569")
+        textColor=colors.HexColor("#38734D")
     )
 
+    # FRONT HEADER
     header = Table(
         [[
             logo_image,
@@ -9712,7 +9725,7 @@ def build_worker_id_card_pdf(application_id):
     )
 
     header.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#12304a")),
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#006B3C")),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("LEFTPADDING", (0, 0), (-1, -1), 2 * mm),
         ("RIGHTPADDING", (0, 0), (-1, -1), 2 * mm),
@@ -9720,6 +9733,7 @@ def build_worker_id_card_pdf(application_id):
         ("BOTTOMPADDING", (0, 0), (-1, -1), 1 * mm)
     ]))
 
+    # EMPLOYEE DETAILS
     employee_details = [
         Paragraph(escape(str(full_name)), name_style),
         Spacer(1, 1.2 * mm),
@@ -9749,7 +9763,7 @@ def build_worker_id_card_pdf(application_id):
     body.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("ALIGN", (1, 0), (1, 0), "CENTER"),
-        ("BOX", (1, 0), (1, 0), 0.6, colors.HexColor("#cbd5e1")),
+        ("BOX", (1, 0), (1, 0), 0.6, colors.HexColor("#C8E6C9")),
         ("LEFTPADDING", (0, 0), (-1, -1), 1.5 * mm),
         ("RIGHTPADDING", (0, 0), (-1, -1), 1.5 * mm),
         ("TOPPADDING", (0, 0), (-1, -1), 1 * mm),
@@ -9761,10 +9775,46 @@ def build_worker_id_card_pdf(application_id):
         footer_style
     )
 
-    # ---------------------------------------------------------
-    # BACK OF ID CARD - PROFESSIONAL DESIGN
-    # ---------------------------------------------------------
+    # AVKING TYPED SIGNATURE
+    signature_name_style = ParagraphStyle(
+        "IDSignatureName",
+        fontName="Helvetica-Oblique",
+        fontSize=9,
+        leading=9,
+        alignment=TA_CENTER,
+        textColor=colors.HexColor("#006B3C")
+    )
 
+    signature_caption_style = ParagraphStyle(
+        "IDSignatureCaption",
+        fontName="Helvetica",
+        fontSize=4,
+        leading=4.5,
+        alignment=TA_CENTER,
+        textColor=colors.HexColor("#38734D")
+    )
+
+    signature_block = [
+        Paragraph("Avking", signature_name_style),
+        Paragraph("AUTHORISED SIGNATURE", signature_caption_style)
+    ]
+
+    footer_area = Table(
+        [[footer, signature_block]],
+        colWidths=[inner_width - 23 * mm, 23 * mm],
+        rowHeights=[5 * mm]
+    )
+
+    footer_area.setStyle(TableStyle([
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("ALIGN", (1, 0), (1, 0), "CENTER"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+        ("TOPPADDING", (0, 0), (-1, -1), 0),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 0)
+    ]))
+
+    # BACK PAGE STYLES
     back_title_style = ParagraphStyle(
         "IDBackTitle",
         fontName="Helvetica-Bold",
@@ -9780,7 +9830,7 @@ def build_worker_id_card_pdf(application_id):
         fontSize=4.7,
         leading=5.5,
         alignment=TA_CENTER,
-        textColor=colors.HexColor("#dbeafe")
+        textColor=colors.HexColor("#E8F5E9")
     )
 
     back_heading_style = ParagraphStyle(
@@ -9788,7 +9838,7 @@ def build_worker_id_card_pdf(application_id):
         fontName="Helvetica-Bold",
         fontSize=5.8,
         leading=6.8,
-        textColor=colors.HexColor("#12304a")
+        textColor=colors.HexColor("#006B3C")
     )
 
     back_text_style = ParagraphStyle(
@@ -9796,7 +9846,7 @@ def build_worker_id_card_pdf(application_id):
         fontName="Helvetica",
         fontSize=5.1,
         leading=6.4,
-        textColor=colors.HexColor("#334155")
+        textColor=colors.HexColor("#294B35")
     )
 
     back_phone_style = ParagraphStyle(
@@ -9805,10 +9855,10 @@ def build_worker_id_card_pdf(application_id):
         fontSize=8,
         leading=9,
         alignment=TA_CENTER,
-        textColor=colors.HexColor("#12304a")
+        textColor=colors.HexColor("#006B3C")
     )
 
-    # COMPANY HEADER
+    # BACK HEADER
     back_header = Table(
         [
             [Paragraph(
@@ -9825,7 +9875,7 @@ def build_worker_id_card_pdf(application_id):
     )
 
     back_header.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#12304a")),
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#006B3C")),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("ALIGN", (0, 0), (-1, -1), "CENTER"),
         ("LEFTPADDING", (0, 0), (-1, -1), 2 * mm),
@@ -9834,7 +9884,7 @@ def build_worker_id_card_pdf(application_id):
         ("BOTTOMPADDING", (0, 0), (-1, -1), 0.4 * mm)
     ]))
 
-    # PROMINENT COMPANY PHONE NUMBER
+    # COMPANY PHONE NUMBER
     phone_panel = Table(
         [
             [Paragraph(
@@ -9851,8 +9901,8 @@ def build_worker_id_card_pdf(application_id):
     )
 
     phone_panel.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#e8f1f8")),
-        ("BOX", (0, 0), (-1, -1), 0.7, colors.HexColor("#9bbbd1")),
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#E8F5E9")),
+        ("BOX", (0, 0), (-1, -1), 0.7, colors.HexColor("#81C784")),
         ("ALIGN", (0, 0), (-1, -1), "CENTER"),
         ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
         ("LEFTPADDING", (0, 0), (-1, -1), 2 * mm),
@@ -9913,9 +9963,9 @@ def build_worker_id_card_pdf(application_id):
     )
 
     details_panel.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-        ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
-        ("LINEBEFORE", (1, 0), (1, 0), 0.5, colors.HexColor("#cbd5e1")),
+        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#FFFFFF")),
+        ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#C8E6C9")),
+        ("LINEBEFORE", (1, 0), (1, 0), 0.5, colors.HexColor("#C8E6C9")),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LEFTPADDING", (0, 0), (-1, -1), 1.5 * mm),
         ("RIGHTPADDING", (0, 0), (-1, -1), 1.5 * mm),
@@ -9923,7 +9973,7 @@ def build_worker_id_card_pdf(application_id):
         ("BOTTOMPADDING", (0, 0), (-1, -1), 1 * mm)
     ]))
 
-    # BOTTOM CONTACT MESSAGE
+    # BACK FOOTER
     back_footer = Paragraph(
         "IF THIS CARD IS FOUND, PLEASE CONTACT THE COMPANY: "
         + escape(str(company_phone or "Company contact unavailable")),
@@ -9933,17 +9983,34 @@ def build_worker_id_card_pdf(application_id):
             fontSize=4.5,
             leading=5.5,
             alignment=TA_CENTER,
-            textColor=colors.HexColor("#475569")
+            textColor=colors.HexColor("#38734D")
         )
     )
 
-    document.build([
-        header,
-        Spacer(1, 1.2 * mm),
-        body,
-        Spacer(1, 0.8 * mm),
-        footer
-    ])
+    # BUILD FRONT AND BACK OF THE ID CARD
+    document.build(
+        [
+            # FRONT OF ID CARD
+            header,
+            Spacer(1, 1.2 * mm),
+            body,
+            Spacer(1, 0.8 * mm),
+            footer_area,
+
+            PageBreak(),
+
+            # BACK OF ID CARD
+            back_header,
+            Spacer(1, 1.2 * mm),
+            phone_panel,
+            Spacer(1, 1 * mm),
+            details_panel,
+            Spacer(1, 0.8 * mm),
+            back_footer
+        ],
+        onFirstPage=draw_company_watermark,
+        onLaterPages=draw_company_watermark
+    )
 
     pdf_buffer.seek(0)
 
