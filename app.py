@@ -14,6 +14,7 @@ from werkzeug.security import (
     generate_password_hash,
     check_password_hash
 )
+from reportlab.pdfgen import canvas as pdfcanvas
 from reportlab.lib.utils import ImageReader
 from xml.sax.saxutils import escape
 from datetime import datetime, timedelta
@@ -9406,24 +9407,36 @@ def _load_id_card_image(image_value, width, height):
         return None
 
 
+
 def build_worker_id_card_pdf(application_id):
-    """Create exactly two ID-card pages: front and back."""
+    """Generate exactly two pages: front and back of the worker ID card."""
+
     conn = get_db()
+
     try:
         with conn.cursor() as cur:
             cur.execute("""
                 SELECT a.*,
-                       cs.company_name, cs.company_address,
-                       cs.company_phone, cs.company_email,
+                       cs.company_name,
+                       cs.company_address,
+                       cs.company_phone,
+                       cs.company_email,
                        cs.logo AS company_logo
                 FROM applications a
                 LEFT JOIN (
-                    SELECT company_name, company_address, company_phone,
-                           company_email, logo
-                    FROM company_settings ORDER BY id DESC LIMIT 1
+                    SELECT company_name,
+                           company_address,
+                           company_phone,
+                           company_email,
+                           logo
+                    FROM company_settings
+                    ORDER BY id DESC
+                    LIMIT 1
                 ) cs ON TRUE
-                WHERE a.id = %s LIMIT 1
+                WHERE a.id = %s
+                LIMIT 1
             """, (application_id,))
+
             application = cur.fetchone()
 
             if not application:
@@ -9437,18 +9450,21 @@ def build_worker_id_card_pdf(application_id):
                     UPDATE applications
                     SET worker_id = COALESCE(
                             worker_id,
-                            'WK-' || TO_CHAR(CURRENT_DATE, 'YYYY') ||
-                            '-' || LPAD(id::TEXT, 6, '0')
+                            'WK-' || TO_CHAR(CURRENT_DATE, 'YYYY')
+                            || '-' || LPAD(id::TEXT, 6, '0')
                         ),
                         worker_id_issued_at = COALESCE(
-                            worker_id_issued_at, CURRENT_TIMESTAMP
+                            worker_id_issued_at,
+                            CURRENT_TIMESTAMP
                         ),
                         department = COALESCE(
                             NULLIF(BTRIM(department), ''),
                             position_applied
                         )
                     WHERE id = %s
-                    RETURNING worker_id, worker_id_issued_at, department
+                    RETURNING worker_id,
+                              worker_id_issued_at,
+                              department
                 """, (application_id,))
 
                 issued = cur.fetchone()
@@ -9472,16 +9488,17 @@ def build_worker_id_card_pdf(application_id):
     company_address = application.get("company_address") or COMPANY_ADDRESS
     company_phone = application.get("company_phone") or COMPANY_PHONE
     company_email = application.get("company_email") or COMPANY_EMAIL
+
     company_logo = application.get("company_logo")
 
     full_name = " ".join(
-        str(v).strip()
-        for v in (
+        str(value).strip()
+        for value in (
             application.get("first_name"),
             application.get("middle_name"),
             application.get("last_name")
         )
-        if v and str(v).strip()
+        if value and str(value).strip()
     ) or "Staff Member"
 
     position = application.get("position_applied") or "Staff"
@@ -9489,19 +9506,19 @@ def build_worker_id_card_pdf(application_id):
 
     issued_at = application.get("worker_id_issued_at")
 
-    issued_date = (
-        issued_at.strftime("%d %b %Y")
-        if issued_at and hasattr(issued_at, "strftime")
-        else datetime.now().strftime("%d %b %Y")
-    )
+    if issued_at and hasattr(issued_at, "strftime"):
+        issued_date = issued_at.strftime("%d %b %Y")
+    else:
+        issued_date = datetime.now().strftime("%d %b %Y")
 
     logo = _load_id_card_image(
-        company_logo, 9 * mm, 9 * mm
+        company_logo,
+        9 * mm,
+        9 * mm
     )
 
     photo = _load_id_card_image(
-        application.get("passport_url")
-        or application.get("passport_filename"),
+        application.get("passport_url") or application.get("passport_filename"),
         20 * mm,
         25 * mm
     )
@@ -9534,7 +9551,7 @@ def build_worker_id_card_pdf(application_id):
             exc_info=True
         )
 
-    # ID CARD DIMENSIONS
+    # FIXED CARD SIZE
     width = 86 * mm
     height = 54 * mm
 
@@ -9551,15 +9568,25 @@ def build_worker_id_card_pdf(application_id):
         pagesize=(width, height)
     )
 
-    pdf.setTitle(f"{application_number} Worker ID Card")
+    pdf.setTitle(
+        f"{application_number} Worker ID Card"
+    )
 
-    # CARD BACKGROUND AND WATERMARK
+    # =====================================================
+    # BACKGROUND AND WATERMARK
+    # =====================================================
+
     def background():
 
         pdf.setFillColor(colors.white)
+
         pdf.rect(
-            0, 0, width, height,
-            fill=1, stroke=0
+            0,
+            0,
+            width,
+            height,
+            fill=1,
+            stroke=0
         )
 
         pdf.setStrokeColor(green)
@@ -9596,12 +9623,15 @@ def build_worker_id_card_pdf(application_id):
 
             pdf.restoreState()
 
-    # DRAW TEXT
+    # =====================================================
+    # PARAGRAPH HELPER
+    # =====================================================
+
     def para(text, style, x, top, max_width):
 
         item = Paragraph(text, style)
 
-        _, h = item.wrap(
+        _, paragraph_height = item.wrap(
             max_width,
             height
         )
@@ -9609,24 +9639,37 @@ def build_worker_id_card_pdf(application_id):
         item.drawOn(
             pdf,
             x,
-            top - h
+            top - paragraph_height
         )
 
-        return h
+        return paragraph_height
 
-    # DRAW PHOTO OR PLACEHOLDER
+    # =====================================================
+    # IMAGE HELPER
+    # =====================================================
+
     def image_or_placeholder(item, x, y, w, h, label):
 
         if item:
+
             item.wrapOn(pdf, w, h)
-            item.drawOn(pdf, x, y)
+
+            item.drawOn(
+                pdf,
+                x,
+                y
+            )
 
         else:
+
             pdf.setFillColor(pale)
             pdf.setStrokeColor(border)
 
             pdf.roundRect(
-                x, y, w, h,
+                x,
+                y,
+                w,
+                h,
                 1 * mm,
                 fill=1,
                 stroke=1
@@ -9641,9 +9684,9 @@ def build_worker_id_card_pdf(application_id):
                 label
             )
 
-    # ==================================================
+    # =====================================================
     # PAGE 1: FRONT OF ID CARD
-    # ==================================================
+    # =====================================================
 
     background()
 
@@ -9655,7 +9698,10 @@ def build_worker_id_card_pdf(application_id):
     pdf.setFillColor(green)
 
     pdf.roundRect(
-        hx, hy, hw, hh,
+        hx,
+        hy,
+        hw,
+        hh,
         1 * mm,
         fill=1,
         stroke=0
@@ -9728,12 +9774,14 @@ def build_worker_id_card_pdf(application_id):
 
     x = 5 * mm
     y = height - 16 * mm
-    text_w = 51 * mm
+    text_width = 51 * mm
 
     y -= para(
         escape(full_name),
         name_style,
-        x, y, text_w
+        x,
+        y,
+        text_width
     ) + 1 * mm
 
     for label, value in (
@@ -9746,16 +9794,21 @@ def build_worker_id_card_pdf(application_id):
         y -= para(
             label,
             label_style,
-            x, y, text_w
+            x,
+            y,
+            text_width
         ) + 0.1 * mm
 
         y -= para(
             escape(str(value)),
             value_style,
-            x, y, text_w
+            x,
+            y,
+            text_width
         ) + 0.9 * mm
 
-    # WORKER PHOTO
+    # WORKER PASSPORT PHOTOGRAPH
+
     pdf.setStrokeColor(border)
 
     pdf.roundRect(
@@ -9777,7 +9830,8 @@ def build_worker_id_card_pdf(application_id):
         "PHOTO"
     )
 
-    # AVKING SIGNATURE
+    # AUTHORISED SIGNATURE
+
     pdf.setStrokeColor(border)
 
     pdf.line(
@@ -9813,12 +9867,12 @@ def build_worker_id_card_pdf(application_id):
         "OFFICIAL STAFF IDENTIFICATION CARD"
     )
 
-    # FINISH FRONT PAGE
+    # END PAGE ONE
     pdf.showPage()
 
-    # ==================================================
+    # =====================================================
     # PAGE 2: BACK OF ID CARD
-    # ==================================================
+    # =====================================================
 
     background()
 
@@ -9870,7 +9924,8 @@ def build_worker_id_card_pdf(application_id):
         width - 10 * mm
     )
 
-    # COMPANY PHONE
+    # COMPANY PHONE NUMBER
+
     py = 29.5 * mm
 
     pdf.setFillColor(pale)
@@ -9920,7 +9975,8 @@ def build_worker_id_card_pdf(application_id):
         width - 14 * mm
     )
 
-    # TWO-COLUMN INFORMATION PANEL
+    # INFORMATION AND CARDHOLDER NOTICE
+
     px = 4.5 * mm
     pbottom = 7.5 * mm
     pw = width - 9 * mm
@@ -9930,7 +9986,10 @@ def build_worker_id_card_pdf(application_id):
     pdf.setStrokeColor(border)
 
     pdf.roundRect(
-        px, pbottom, pw, ph,
+        px,
+        pbottom,
+        pw,
+        ph,
         1 * mm,
         fill=1,
         stroke=1
@@ -9967,52 +10026,58 @@ def build_worker_id_card_pdf(application_id):
     rx = divider + 1.5 * mm
     rw = px + pw - divider - 3 * mm
 
-    # COMPANY INFORMATION
     cy = pbottom + ph - 2 * mm
 
     cy -= para(
         "COMPANY INFORMATION",
         heading,
-        lx, cy, lw
+        lx,
+        cy,
+        lw
     ) + 0.8 * mm
 
     cy -= para(
         "Email: " + escape(str(company_email or "Not provided")),
         body,
-        lx, cy, lw
+        lx,
+        cy,
+        lw
     ) + 0.8 * mm
 
     para(
         "Address: " + escape(str(company_address or "Not provided")),
         body,
-        lx, cy, lw
+        lx,
+        cy,
+        lw
     )
 
-    # CARDHOLDER NOTICE
     ry = pbottom + ph - 2 * mm
 
     ry -= para(
         "CARD HOLDER NOTICE",
         heading,
-        rx, ry, rw
+        rx,
+        ry,
+        rw
     ) + 0.8 * mm
 
     ry -= para(
-        "This card is issued to the staff member named on the front "
-        "for official identification while performing authorised duties.",
+        "This card is issued to the staff member named on the front for official identification while performing authorised duties.",
         body,
-        rx, ry, rw
+        rx,
+        ry,
+        rw
     ) + 0.8 * mm
 
     para(
-        "This card remains company property and must be returned "
-        "when employment ends or when Management requests it. If found, "
-        "please return it to the company.",
+        "This card remains company property and must be returned when employment ends or when Management requests it. If found, please return it to the company.",
         body,
-        rx, ry, rw
+        rx,
+        ry,
+        rw
     )
 
-    # BACK FOOTER
     back_footer = ParagraphStyle(
         "BackFooter",
         fontName="Helvetica-Bold",
@@ -10023,21 +10088,150 @@ def build_worker_id_card_pdf(application_id):
     )
 
     para(
-        "IF FOUND, PLEASE CONTACT: "
-        + escape(str(company_phone or "Company")),
+        "IF FOUND, PLEASE CONTACT: " + escape(str(company_phone or "Company")),
         back_footer,
         5 * mm,
         5.8 * mm,
         width - 10 * mm
     )
 
-    # FINISH SECOND AND FINAL PAGE
+    # END PAGE TWO
+    # Only two pages are created.
     pdf.showPage()
+
     pdf.save()
 
     buffer.seek(0)
 
     return buffer, application
+
+
+# ============================================================
+# APPLICANT: VIEW / DOWNLOAD OWN WORKER ID CARD
+# ============================================================
+
+@app.route("/applicant/id-card")
+def applicant_worker_id_card():
+
+    applicant_id = session.get("applicant_id")
+
+    if not applicant_id:
+        return redirect(url_for("applicant_login"))
+
+    try:
+
+        pdf_buffer, application = build_worker_id_card_pdf(
+            applicant_id
+        )
+
+        if application is None:
+            flash(
+                "Your worker record could not be found.",
+                "error"
+            )
+            return redirect(url_for("applicant_portal"))
+
+        if str(application.get("status") or "").strip().lower() != "approved":
+            flash(
+                "Your ID card will be available after approval.",
+                "warning"
+            )
+            return redirect(url_for("applicant_portal"))
+
+        if not application.get("portal_active", True):
+            flash(
+                "Your applicant portal has been disabled.",
+                "error"
+            )
+            return redirect(url_for("applicant_login"))
+
+        filename = (
+            f"{application['application_number']}_ID_Card.pdf"
+        )
+
+        return send_file(
+            pdf_buffer,
+            mimetype="application/pdf",
+            as_attachment=(request.args.get("download") == "1"),
+            download_name=filename
+        )
+
+    except Exception:
+
+        app.logger.exception(
+            "Unable to generate applicant worker ID card."
+        )
+
+        flash(
+            "Unable to generate your ID card at this time.",
+            "error"
+        )
+
+        return redirect(url_for("applicant_portal"))
+
+
+# ============================================================
+# ADMIN: VIEW / DOWNLOAD / REPRINT WORKER ID CARD
+# ============================================================
+
+@app.route(
+    "/admin/applications/<int:application_id>/id-card"
+)
+def admin_worker_id_card(application_id):
+
+    if not admin_required():
+        return redirect(url_for("admin_login"))
+
+    try:
+
+        pdf_buffer, application = build_worker_id_card_pdf(
+            application_id
+        )
+
+        if application is None:
+            flash(
+                "Worker record could not be found.",
+                "error"
+            )
+            return redirect(url_for("admin_applications"))
+
+        if str(application.get("status") or "").strip().lower() != "approved":
+            flash(
+                "Only approved workers can have an ID card.",
+                "warning"
+            )
+
+            return redirect(url_for(
+                "admin_application_details",
+                application_id=application_id
+            ))
+
+        filename = (
+            f"{application['worker_id']}_ID_Card.pdf"
+        )
+
+        return send_file(
+            pdf_buffer,
+            mimetype="application/pdf",
+            as_attachment=(request.args.get("download") == "1"),
+            download_name=filename
+        )
+
+    except Exception:
+
+        app.logger.exception(
+            "Unable to generate admin worker ID card."
+        )
+
+        flash(
+            "Unable to generate this worker's ID card.",
+            "error"
+        )
+
+        return redirect(url_for(
+            "admin_application_details",
+            application_id=application_id
+        ))
 
 
 
