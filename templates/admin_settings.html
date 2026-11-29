@@ -1435,8 +1435,91 @@ Admin Settings | {{ settings.company_name if settings and settings.company_name 
 
 </div>
 
-</section>
 
+
+<!-- =================================================
+     AUTHORISED SIGNATURE
+================================================== -->
+
+<div class="settings-section-body">
+
+    <div class="settings-section-header">
+        <div class="section-icon">✍️</div>
+
+        <div class="section-heading">
+            <span class="section-category">ID Card Branding</span>
+            <h2>Authorised Signature</h2>
+            <p>
+                Upload the official signature that will appear
+                on the front of every newly generated worker ID card.
+            </p>
+        </div>
+    </div>
+
+    <div class="settings-grid">
+
+        <div class="form-group">
+
+            <label for="signature">
+                Upload Authorised Signature
+            </label>
+
+            {% if settings and settings.signature_url %}
+                <div style="margin:15px 0;padding:15px;border:1px solid #ddd;border-radius:10px;">
+                    <p><strong>Current Signature</strong></p>
+                    <img
+                        src="{{ settings.signature_url }}"
+                        alt="Current authorised signature"
+                        style="max-width:250px;max-height:100px;object-fit:contain;background:white;padding:10px;"
+                    >
+                    <p style="color:green;font-size:13px;">
+                        ✓ Signature currently saved
+                    </p>
+                </div>
+            {% else %}
+                <p style="color:#777;">
+                    No authorised signature uploaded yet.
+                </p>
+            {% endif %}
+
+            <input
+                type="file"
+                id="signature"
+                name="signature"
+                accept="image/png,image/jpeg,image/webp"
+            >
+
+            <small>
+                Supported formats: PNG, JPG, JPEG and WEBP.
+            </small>
+
+            <small>
+                For best results, upload a clear signature
+                on a transparent or white background.
+            </small>
+
+            <div
+                id="signaturePreview"
+                style="display:none;margin-top:15px;padding:15px;border:1px solid #ddd;border-radius:10px;"
+            >
+                <strong>New Signature Preview</strong>
+
+                <br>
+
+                <img
+                    id="signaturePreviewImage"
+                    src=""
+                    alt="New signature preview"
+                    style="max-width:250px;max-height:100px;object-fit:contain;background:white;padding:10px;"
+                >
+            </div>
+
+        </div>
+
+    </div>
+
+</div>
+</section>
 <!-- =================================================
      RECRUITMENT
 ================================================== -->
