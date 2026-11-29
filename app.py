@@ -9417,25 +9417,29 @@ def build_worker_id_card_pdf(application_id):
     try:
         with conn.cursor() as cur:
             cur.execute("""
+
                 SELECT a.*,
                        cs.company_name,
                        cs.company_address,
                        cs.company_phone,
                        cs.company_email,
-                       cs.logo AS company_logo
+                       cs.logo AS company_logo,
+                       cs.signature_url AS authorised_signature
                 FROM applications a
                 LEFT JOIN (
                     SELECT company_name,
                            company_address,
                            company_phone,
                            company_email,
-                           logo
+                           logo,
+                           signature_url
                     FROM company_settings
                     ORDER BY id DESC
                     LIMIT 1
                 ) cs ON TRUE
                 WHERE a.id = %s
                 LIMIT 1
+
             """, (application_id,))
 
             application = cur.fetchone()
@@ -9832,33 +9836,41 @@ def build_worker_id_card_pdf(application_id):
     )
 
 
-
-
     # =====================================================
-    # AUTHORISED SIGNATURE - ORIGINAL AVKING SIGNATURE
+    # AUTHORISED SIGNATURE - ADMIN UPLOADED IMAGE
     # =====================================================
 
-    import os
+    signature_url = application.get("authorised_signature")
 
-    signature_path = os.path.join(
-        app.root_path,
-        "avking_signature.png"
-    )
+    if signature_url:
 
-    # Insert original handwritten Avking signature
-    if os.path.exists(signature_path):
-        pdf.drawImage(
-            signature_path,
-            5 * mm,
-            5 * mm,
-            width=30 * mm,
-            height=10.5 * mm,
-            preserveAspectRatio=True,
-            mask="auto",
-            anchor="c"
-        )
+        try:
+            signature_response = requests.get(
+                signature_url,
+                timeout=15
+            )
+            signature_response.raise_for_status()
 
-    # Authorised signature label
+            signature_image = ImageReader(
+                BytesIO(signature_response.content)
+            )
+
+            pdf.drawImage(
+                signature_image,
+                5 * mm,
+                5 * mm,
+                width=30 * mm,
+                height=10.5 * mm,
+                preserveAspectRatio=True,
+                anchor="c",
+                mask="auto"
+            )
+
+        except Exception:
+            app.logger.exception(
+                "Unable to load authorised signature for ID card."
+            )
+
     pdf.setFillColor(mid)
     pdf.setFont("Helvetica-Bold", 4)
 
@@ -9868,7 +9880,6 @@ def build_worker_id_card_pdf(application_id):
         "AUTHORISED SIGNATURE"
     )
 
-    # Official ID card text
     pdf.setFont("Helvetica-Bold", 4.5)
 
     pdf.drawRightString(
@@ -9876,8 +9887,6 @@ def build_worker_id_card_pdf(application_id):
         5.5 * mm,
         "OFFICIAL STAFF IDENTIFICATION CARD"
     )
-
-
 
     # END PAGE ONE
     pdf.showPage()
@@ -11872,6 +11881,67 @@ def admin_settings():
                             url_for("admin_settings")
                         )
 
+                # =================================================
+                # CLOUDINARY AUTHORISED SIGNATURE UPLOAD
+                # =================================================
+
+                signature_url = None
+
+                signature_file = request.files.get("signature")
+
+                if signature_file and signature_file.filename:
+
+                    signature_filename = secure_filename(
+                        signature_file.filename
+                    )
+
+                    allowed_signature_extensions = {
+                        "png", "jpg", "jpeg", "webp"
+                    }
+
+                    if (
+                        "." not in signature_filename
+                        or signature_filename.rsplit(".", 1)[1].lower()
+                        not in allowed_signature_extensions
+                    ):
+                        flash(
+                            "Invalid signature format. Upload PNG, JPG, JPEG or WEBP.",
+                            "error"
+                        )
+                        return redirect(url_for("admin_settings"))
+
+                    try:
+                        signature_upload = cloudinary.uploader.upload(
+                            signature_file,
+                            folder="avking/company",
+                            public_id="authorised_signature",
+                            overwrite=True,
+                            resource_type="image",
+                            transformation=[
+                                {
+                                    "quality": "auto",
+                                    "fetch_format": "auto"
+                                }
+                            ]
+                        )
+
+                        signature_url = signature_upload.get("secure_url")
+
+                        if not signature_url:
+                            raise RuntimeError(
+                                "Cloudinary did not return a signature URL."
+                            )
+
+                    except Exception:
+                        app.logger.exception(
+                            "Authorised signature upload failed."
+                        )
+                        flash(
+                            "Unable to upload authorised signature. Please try again.",
+                            "error"
+                        )
+                        return redirect(url_for("admin_settings"))
+
 
                 # =================================================
                 # CREATE SETTINGS
@@ -12209,6 +12279,26 @@ def admin_settings():
                 if cur.rowcount != 1:
                     raise RuntimeError(
                         "Administrator account could not be updated."
+                    )
+
+                # =================================================
+                # SAVE AUTHORISED SIGNATURE URL
+                # =================================================
+
+                if signature_url:
+
+                    cur.execute(
+                        """
+                        UPDATE company_settings
+                        SET signature_url = %s
+                        WHERE id = (
+                            SELECT id
+                            FROM company_settings
+                            ORDER BY id DESC
+                            LIMIT 1
+                        )
+                        """,
+                        (signature_url,)
                     )
 
                 # =================================================
