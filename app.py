@@ -9831,26 +9831,144 @@ def build_worker_id_card_pdf(application_id):
         "PHOTO"
     )
 
-    # AUTHORISED SIGNATURE
 
-    pdf.setStrokeColor(border)
+    # =====================================================
+    # AUTHORISED SIGNATURE - ORIGINAL CURSIVE STYLE
+    # =====================================================
 
-    pdf.line(
-        5 * mm,
-        9.5 * mm,
-        35 * mm,
-        9.5 * mm
+    pdf.setStrokeColor(green)
+    pdf.setLineWidth(0.48 * mm)
+    pdf.setLineCap(1)
+    pdf.setLineJoin(1)
+
+    # Main handwritten-style Avking signature
+    signature = pdf.beginPath()
+
+    # Capital A
+    signature.moveTo(5.5 * mm, 5.4 * mm)
+    signature.curveTo(
+        6.4 * mm, 6.8 * mm,
+        7.8 * mm, 9.0 * mm,
+        8.4 * mm, 8.1 * mm
+    )
+    signature.curveTo(
+        9.1 * mm, 7.0 * mm,
+        9.7 * mm, 5.6 * mm,
+        10.2 * mm, 5.5 * mm
     )
 
+    # Connected cursive v
+    signature.curveTo(
+        10.8 * mm, 5.4 * mm,
+        11.2 * mm, 7.5 * mm,
+        12.0 * mm, 7.6 * mm
+    )
+    signature.curveTo(
+        12.7 * mm, 7.7 * mm,
+        13.0 * mm, 5.4 * mm,
+        13.7 * mm, 5.5 * mm
+    )
+
+    # Connected k
+    signature.curveTo(
+        14.5 * mm, 5.6 * mm,
+        14.8 * mm, 8.8 * mm,
+        15.0 * mm, 8.5 * mm
+    )
+    signature.curveTo(
+        15.2 * mm, 7.8 * mm,
+        15.1 * mm, 6.1 * mm,
+        15.5 * mm, 6.5 * mm
+    )
+    signature.curveTo(
+        16.0 * mm, 7.0 * mm,
+        16.7 * mm, 7.9 * mm,
+        17.4 * mm, 7.5 * mm
+    )
+    signature.curveTo(
+        18.0 * mm, 7.1 * mm,
+        16.6 * mm, 6.3 * mm,
+        16.0 * mm, 5.5 * mm
+    )
+
+    # Connected i and n
+    signature.curveTo(
+        17.0 * mm, 5.8 * mm,
+        18.1 * mm, 7.6 * mm,
+        18.8 * mm, 7.3 * mm
+    )
+    signature.curveTo(
+        19.3 * mm, 7.1 * mm,
+        19.0 * mm, 5.5 * mm,
+        19.7 * mm, 5.5 * mm
+    )
+    signature.curveTo(
+        20.4 * mm, 5.5 * mm,
+        21.0 * mm, 7.5 * mm,
+        21.6 * mm, 7.4 * mm
+    )
+    signature.curveTo(
+        22.4 * mm, 7.3 * mm,
+        22.4 * mm, 5.5 * mm,
+        23.1 * mm, 5.5 * mm
+    )
+
+    # Final flowing g and signature flourish
+    signature.curveTo(
+        23.8 * mm, 5.5 * mm,
+        24.2 * mm, 7.6 * mm,
+        25.0 * mm, 7.5 * mm
+    )
+    signature.curveTo(
+        26.0 * mm, 7.4 * mm,
+        25.8 * mm, 4.0 * mm,
+        24.7 * mm, 4.4 * mm
+    )
+    signature.curveTo(
+        23.8 * mm, 4.7 * mm,
+        24.1 * mm, 5.8 * mm,
+        25.4 * mm, 5.7 * mm
+    )
+    signature.curveTo(
+        27.0 * mm, 5.6 * mm,
+        28.5 * mm, 6.4 * mm,
+        30.0 * mm, 7.2 * mm
+    )
+
+    pdf.drawPath(signature, stroke=1, fill=0)
+
+    # Capital A cross-stroke
+    cross = pdf.beginPath()
+    cross.moveTo(7.0 * mm, 6.8 * mm)
+    cross.curveTo(
+        7.8 * mm, 7.0 * mm,
+        8.7 * mm, 6.9 * mm,
+        9.2 * mm, 6.7 * mm
+    )
+    pdf.drawPath(cross, stroke=1, fill=0)
+
+    # Dot above the i
     pdf.setFillColor(green)
-    pdf.setFont("Helvetica-Oblique", 9)
-
-    pdf.drawString(
-        5 * mm,
-        5.8 * mm,
-        "Avking"
+    pdf.circle(
+        19.2 * mm,
+        8.0 * mm,
+        0.35 * mm,
+        fill=1,
+        stroke=0
     )
 
+    # Signature underline
+    pdf.setLineWidth(0.25 * mm)
+    flourish = pdf.beginPath()
+    flourish.moveTo(5.5 * mm, 5.0 * mm)
+    flourish.curveTo(
+        12 * mm, 4.6 * mm,
+        22 * mm, 4.8 * mm,
+        30 * mm, 5.2 * mm
+    )
+    pdf.drawPath(flourish, stroke=1, fill=0)
+
+    # Signature label
     pdf.setFillColor(mid)
     pdf.setFont("Helvetica", 4)
 
@@ -9867,6 +9985,7 @@ def build_worker_id_card_pdf(application_id):
         5.5 * mm,
         "OFFICIAL STAFF IDENTIFICATION CARD"
     )
+
 
     # END PAGE ONE
     pdf.showPage()
