@@ -14,6 +14,7 @@ from werkzeug.security import (
     generate_password_hash,
     check_password_hash
 )
+from PIL import Image as PILImage
 from reportlab.pdfgen import canvas as pdfcanvas
 from reportlab.pdfgen import canvas as pdfcanvas
 from reportlab.lib.utils import ImageReader
@@ -9837,13 +9838,12 @@ def build_worker_id_card_pdf(application_id):
 
 
     # =====================================================
-    # AUTHORISED SIGNATURE - ADMIN UPLOADED IMAGE
+    # PROFESSIONAL AUTHORISED SIGNATURE
     # =====================================================
 
     signature_url = application.get("authorised_signature")
 
     if signature_url:
-
         try:
             signature_response = requests.get(
                 signature_url,
@@ -9851,35 +9851,90 @@ def build_worker_id_card_pdf(application_id):
             )
             signature_response.raise_for_status()
 
-            signature_image = ImageReader(
+            # Open the original signature image
+            original_signature = PILImage.open(
                 BytesIO(signature_response.content)
+            ).convert("RGB")
+
+            # Remove the grey/white background and retain
+            # the blue signature strokes.
+            cleaned_pixels = []
+
+            for red, green_channel, blue in original_signature.getdata():
+
+                blue_strength = blue - max(
+                    red,
+                    green_channel
+                )
+
+                alpha = max(
+                    0,
+                    min(255, int((blue_strength - 8) * 6))
+                )
+
+                cleaned_pixels.append(
+                    (20, 45, 75, alpha)
+                )
+
+            transparent_signature = PILImage.new(
+                "RGBA",
+                original_signature.size,
+                (255, 255, 255, 0)
             )
 
-            pdf.drawImage(
-                signature_image,
-                5 * mm,
-                5 * mm,
-                width=30 * mm,
-                height=10.5 * mm,
-                preserveAspectRatio=True,
-                anchor="c",
-                mask="auto"
-            )
+            transparent_signature.putdata(cleaned_pixels)
+
+            # Remove empty transparent space around signature
+            signature_bounds = transparent_signature.getbbox()
+
+            if signature_bounds:
+                transparent_signature = (
+                    transparent_signature.crop(signature_bounds)
+                )
+
+                signature_image = ImageReader(
+                    transparent_signature
+                )
+
+                # Place signature neatly above the line
+                pdf.drawImage(
+                    signature_image,
+                    6 * mm,
+                    6.2 * mm,
+                    width=25 * mm,
+                    height=6 * mm,
+                    preserveAspectRatio=True,
+                    anchor="c",
+                    mask="auto"
+                )
 
         except Exception:
             app.logger.exception(
-                "Unable to load authorised signature for ID card."
+                "Unable to process authorised signature."
             )
 
+    # Professional signature line
+    pdf.setStrokeColor(mid)
+    pdf.setLineWidth(0.35)
+
+    pdf.line(
+        5 * mm,
+        5.7 * mm,
+        33 * mm,
+        5.7 * mm
+    )
+
+    # Signature title
     pdf.setFillColor(mid)
     pdf.setFont("Helvetica-Bold", 4)
 
     pdf.drawString(
         5 * mm,
-        3.8 * mm,
+        3.2 * mm,
         "AUTHORISED SIGNATURE"
     )
 
+    # Official card footer
     pdf.setFont("Helvetica-Bold", 4.5)
 
     pdf.drawRightString(
@@ -9887,7 +9942,6 @@ def build_worker_id_card_pdf(application_id):
         5.5 * mm,
         "OFFICIAL STAFF IDENTIFICATION CARD"
     )
-
     # END PAGE ONE
     pdf.showPage()
 
