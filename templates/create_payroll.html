@@ -222,7 +222,7 @@ Create Payroll | AV KING VETERINARY BUSINESS SUITE
         </h1>
 
         <p>
-            Create a salary record for an approved staff member.
+            Create a  record for an approved staff member.
         </p>
 
     </div>
@@ -339,7 +339,7 @@ Create Payroll | AV KING VETERINARY BUSINESS SUITE
             </h2>
 
             <p>
-                Select the month this salary belongs to.
+                Select the month this  belongs to.
             </p>
 
         </div>
@@ -362,12 +362,71 @@ Create Payroll | AV KING VETERINARY BUSINESS SUITE
 
             </div>
 
+       
+        </div>
+
+
+        <!-- ATTENDANCE DEDUCTION PERIOD -->
+
+        <div class="section-title">
+
+            <h2>
+                Attendance Deduction Period
+            </h2>
+
+            <p>
+                Select the dates used to calculate this worker's automatic lateness deductions.
+            </p>
+
+        </div>
+
+        <div class="form-grid">
+
+            <div class="form-group">
+
+                <label for="attendance_period_start">
+                    Attendance Period From
+                </label>
+
+                <input
+                    type="date"
+                    name="attendance_period_start"
+                    id="attendance_period_start"
+                    required
+                >
+
+                <span class="help-text">
+                    First date to check for late arrivals.
+                </span>
+
+            </div>
+
+            <div class="form-group">
+
+                <label for="attendance_period_end">
+                    Attendance Period To
+                </label>
+
+                <input
+                    type="date"
+                    name="attendance_period_end"
+                    id="attendance_period_end"
+                    required
+                >
+
+                <span class="help-text">
+                    Last date to check for late arrivals.
+                </span>
+
+            </div>
+
         </div>
 
 
         <!-- SALARY -->
 
         <div class="section-title">
+
 
             <h2>
                 Salary Breakdown
