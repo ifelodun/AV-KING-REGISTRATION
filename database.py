@@ -1027,6 +1027,22 @@ def init_db():
                 )
                 """
             )
+
+
+            # ============================================================
+            # PAYROLL ATTENDANCE DATE RANGE
+            # ============================================================
+
+            cur.execute("""
+                ALTER TABLE payroll
+                ADD COLUMN IF NOT EXISTS attendance_period_start DATE
+            """)
+
+            cur.execute("""
+                ALTER TABLE payroll
+                ADD COLUMN IF NOT EXISTS attendance_period_end DATE
+            """)
+
             # ============================================================
             # LATE ARRIVAL DEDUCTION HISTORY
             # One deduction per approved worker per attendance date
