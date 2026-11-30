@@ -18458,6 +18458,150 @@ def applicant_clock_in():
                     cur.rowcount == 1
                 )
 
+                # =================================================
+                # UPDATE EXISTING UNPAID PAYROLL AUTOMATICALLY
+                # =================================================
+
+                if is_late and deduction_enabled and daily_late_deduction > 0:
+
+                    from decimal import Decimal
+
+                    payroll_month = nigeria_date.strftime("%Y-%m")
+
+                    # Find an existing payroll for this applicant/month.
+                    cur.execute(
+                        """
+                        SELECT
+                            id,
+                            basic_salary,
+                            allowance,
+                            bonus,
+                            deduction,
+                            payment_status
+                        FROM payroll
+                        WHERE application_id = %s
+                          AND payroll_month = %s
+                        LIMIT 1
+                        FOR UPDATE
+                        """,
+                        (applicant_id, payroll_month)
+                    )
+
+                    existing_payroll = cur.fetchone()
+
+                    if (
+                        existing_payroll
+                        and str(
+                            existing_payroll["payment_status"] or ""
+                        ).strip().lower() != "paid"
+                    ):
+
+                        payroll_id = existing_payroll["id"]
+
+                        # Get automatic deductions already included
+                        # in this payroll.
+                        cur.execute(
+                            """
+                            SELECT COALESCE(SUM(deduction_amount), 0)
+                                AS total
+                            FROM late_deductions
+                            WHERE payroll_id = %s
+                            """,
+                            (payroll_id,)
+                        )
+
+                        previous_auto_row = cur.fetchone()
+
+                        previous_auto = Decimal(
+                            str(previous_auto_row["total"] or 0)
+                        )
+
+                        # Get every automatic deduction for this month,
+                        # whether already linked or still pending.
+                        cur.execute(
+                            """
+                            SELECT COALESCE(SUM(deduction_amount), 0)
+                                AS total
+                            FROM late_deductions
+                            WHERE application_id = %s
+                              AND attendance_date >= %s
+                              AND attendance_date < (
+                                  %s::date + INTERVAL '1 month'
+                              )
+                            """,
+                            (
+                                applicant_id,
+                                nigeria_date.replace(day=1),
+                                nigeria_date.replace(day=1)
+                            )
+                        )
+
+                        month_auto_row = cur.fetchone()
+
+                        month_auto = Decimal(
+                            str(month_auto_row["total"] or 0)
+                        )
+
+                        # The payroll deduction field contains both
+                        # manual and automatic deductions.
+                        current_total = Decimal(
+                            str(existing_payroll["deduction"] or 0)
+                        )
+
+                        manual_deduction = max(
+                            Decimal("0"),
+                            current_total - previous_auto
+                        )
+
+                        final_deduction = (
+                            manual_deduction + month_auto
+                        )
+
+                        updated_net_salary = calculate_net_salary(
+                            Decimal(str(existing_payroll["basic_salary"] or 0)),
+                            Decimal(str(existing_payroll["allowance"] or 0)),
+                            Decimal(str(existing_payroll["bonus"] or 0)),
+                            final_deduction
+                        )
+
+                        # Update the unpaid payroll immediately.
+                        cur.execute(
+                            """
+                            UPDATE payroll
+                            SET
+                                deduction = %s,
+                                net_salary = %s,
+                                updated_at = CURRENT_TIMESTAMP
+                            WHERE id = %s
+                              AND LOWER(COALESCE(payment_status, '')) <> 'paid'
+                            """,
+                            (
+                                final_deduction,
+                                updated_net_salary,
+                                payroll_id
+                            )
+                        )
+
+                        # Link all pending deductions for this month.
+                        cur.execute(
+                            """
+                            UPDATE late_deductions
+                            SET payroll_id = %s
+                            WHERE application_id = %s
+                              AND attendance_date >= %s
+                              AND attendance_date < (
+                                  %s::date + INTERVAL '1 month'
+                              )
+                              AND payroll_id IS NULL
+                            """,
+                            (
+                                payroll_id,
+                                applicant_id,
+                                nigeria_date.replace(day=1),
+                                nigeria_date.replace(day=1)
+                            )
+                        )
+
             # =================================================
             # COMMIT
             # =================================================
@@ -20650,6 +20794,117 @@ def edit_payroll(payroll_id):
                     # CALCULATE NET SALARY
                     # =========================================
 
+                    # =========================================
+                    # PRESERVE AUTOMATIC LATE DEDUCTIONS
+                    # =========================================
+
+                    from decimal import Decimal
+                    from datetime import datetime
+
+                    try:
+                        month_start = datetime.strptime(
+                            payroll_month,
+                            "%Y-%m"
+                        ).date()
+                    except ValueError:
+                        raise ValueError(
+                            "Payroll month must be in YYYY-MM format."
+                        )
+
+                    if month_start.month == 12:
+                        next_month = month_start.replace(
+                            year=month_start.year + 1,
+                            month=1,
+                            day=1
+                        )
+                    else:
+                        next_month = month_start.replace(
+                            month=month_start.month + 1,
+                            day=1
+                        )
+
+                    # Get automatic deductions already attached
+                    # to this payroll.
+                    cur.execute(
+                        """
+                        SELECT
+                            COALESCE(SUM(deduction_amount), 0) AS total,
+                            COUNT(*) AS record_count
+                        FROM late_deductions
+                        WHERE payroll_id = %s
+                        """,
+                        (payroll_id,)
+                    )
+
+                    linked_row = cur.fetchone()
+
+                    linked_auto = Decimal(
+                        str(linked_row["total"] or 0)
+                    )
+
+                    # Do not move a payroll to another month if
+                    # automatic deductions are already attached.
+                    if (
+                        linked_row["record_count"] > 0
+                        and payroll_month != str(payroll["payroll_month"])
+                    ):
+                        raise ValueError(
+                            "This payroll already has automatic late "
+                            "deductions attached. Its month cannot be changed."
+                        )
+
+                    is_paid = (
+                        str(payroll["payment_status"] or "")
+                        .strip()
+                        .lower() == "paid"
+                    )
+
+                    if is_paid:
+                        # Never silently add new late deductions
+                        # to a payroll that has already been paid.
+                        automatic_total = linked_auto
+
+                    else:
+                        # Include all automatic deductions for the
+                        # selected month, including pending records.
+                        cur.execute(
+                            """
+                            SELECT COALESCE(SUM(deduction_amount), 0)
+                                AS total
+                            FROM late_deductions
+                            WHERE application_id = %s
+                              AND attendance_date >= %s
+                              AND attendance_date < %s
+                            """,
+                            (
+                                payroll["application_id"],
+                                month_start,
+                                next_month
+                            )
+                        )
+
+                        month_auto_row = cur.fetchone()
+
+                        automatic_total = Decimal(
+                            str(month_auto_row["total"] or 0)
+                        )
+
+                    # The form submits the combined deduction.
+                    # Remove the old automatic portion to recover
+                    # the administrator's manual deduction.
+                    manual_deduction = max(
+                        Decimal("0"),
+                        Decimal(str(deduction or 0)) - linked_auto
+                    )
+
+                    deduction = (
+                        manual_deduction + automatic_total
+                    )
+
+                    # =========================================
+                    # RECALCULATE NET SALARY
+                    # =========================================
+
                     net_salary = calculate_net_salary(
                         basic_salary,
                         allowance,
@@ -20658,11 +20913,12 @@ def edit_payroll(payroll_id):
                     )
 
                     if net_salary < 0:
-
                         raise ValueError(
                             "Deduction cannot be greater than "
                             "total earnings."
                         )
+
+                    
 
                     # =========================================
                     # CHECK DUPLICATE MONTH
@@ -20724,6 +20980,28 @@ def edit_payroll(payroll_id):
                             payroll_id
                         )
                     )
+
+                    # =========================================
+                    # LINK PENDING AUTOMATIC DEDUCTIONS
+                    # =========================================
+
+                    if not is_paid:
+                        cur.execute(
+                            """
+                            UPDATE late_deductions
+                            SET payroll_id = %s
+                            WHERE application_id = %s
+                              AND attendance_date >= %s
+                              AND attendance_date < %s
+                              AND payroll_id IS NULL
+                            """,
+                            (
+                                payroll_id,
+                                payroll["application_id"],
+                                month_start,
+                                next_month
+                            )
+                        )
 
                     # =========================================
                     # VERIFY UPDATE
