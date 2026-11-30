@@ -2838,6 +2838,60 @@ document.addEventListener(
 
         }
 
+       
+        // =====================================================
+        // AUTHORISED SIGNATURE PREVIEW
+        // =====================================================
+
+        const signatureInput =
+            document.getElementById("signature");
+
+        const signaturePreview =
+            document.getElementById("signaturePreview");
+
+        const signaturePreviewImage =
+            document.getElementById("signaturePreviewImage");
+
+        if (
+            signatureInput &&
+            signaturePreview &&
+            signaturePreviewImage
+        ) {
+
+            signatureInput.addEventListener("change", function () {
+
+                const file = this.files && this.files[0];
+
+                if (!file) {
+                    signaturePreview.style.display = "none";
+                    signaturePreviewImage.src = "";
+                    return;
+                }
+
+                const allowedTypes = [
+                    "image/png",
+                    "image/jpeg",
+                    "image/webp"
+                ];
+
+                if (!allowedTypes.includes(file.type)) {
+                    alert(
+                        "Please upload a PNG, JPG, JPEG or WEBP signature."
+                    );
+
+                    this.value = "";
+                    signaturePreview.style.display = "none";
+                    return;
+                }
+
+                signaturePreviewImage.src =
+                    URL.createObjectURL(file);
+
+                signaturePreview.style.display = "block";
+            });
+        }
+
+
     }
 );
 
