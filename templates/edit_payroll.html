@@ -743,18 +743,69 @@ Edit Payroll | AV KING VETERINARY BUSINESS SUITE
     });
 
 
-    payrollForm.addEventListener(
-        "submit",
-        function() {
+    // =========================================
+    // VALIDATE ATTENDANCE DATE RANGE
+    // =========================================
 
-            saveButton.disabled = true;
+    const attendanceStart =
+        document.getElementById("attendance_period_start");
 
-            saveButton.textContent =
-                "Saving...";
+    const attendanceEnd =
+        document.getElementById("attendance_period_end");
 
+    attendanceStart.addEventListener("change", function() {
+        attendanceEnd.min = attendanceStart.value;
+
+        if (
+            attendanceEnd.value &&
+            attendanceEnd.value < attendanceStart.value
+        ) {
+            attendanceEnd.value = attendanceStart.value;
         }
-    );
+    });
 
+    attendanceEnd.addEventListener("change", function() {
+        if (
+            attendanceStart.value &&
+            attendanceEnd.value < attendanceStart.value
+        ) {
+            alert(
+                "Attendance end date cannot be earlier than start date."
+            );
+
+            attendanceEnd.value = attendanceStart.value;
+        }
+    });
+
+    // =========================================
+    // VALIDATE BEFORE SAVING PAYROLL
+    // =========================================
+
+    payrollForm.addEventListener("submit", function(event) {
+
+        if (
+            !attendanceStart.value ||
+            !attendanceEnd.value
+        ) {
+            event.preventDefault();
+
+            alert("Please select the attendance start and end dates.");
+
+            return;
+        }
+
+        if (attendanceEnd.value < attendanceStart.value) {
+            event.preventDefault();
+
+            alert("Attendance end date cannot be earlier than start date.");
+
+            return;
+        }
+
+        saveButton.disabled = true;
+        saveButton.textContent = "Saving...";
+
+    });
 
     calculateNet();
 
