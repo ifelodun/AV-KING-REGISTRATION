@@ -1,0 +1,123 @@
+
+{% extends "base.html" %}
+
+{% block content %}
+
+<div style="max-width:760px;margin:35px auto;padding:20px;">
+
+    <div style="background:#006b3f;color:white;padding:22px;border-radius:12px 12px 0 0;">
+        <h2 style="margin:0;">Worker Attendance Settings</h2>
+        <p style="margin:8px 0 0;">Configure individual resumption time and late-arrival deductions.</p>
+    </div>
+
+    <div style="background:white;border:1px solid #e5e7eb;padding:24px;border-radius:0 0 12px 12px;">
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+                <div style="padding:12px;margin-bottom:12px;border-radius:7px;background:#f3f4f6;">
+                    {{ message }}
+                </div>
+            {% endfor %}
+        {% endwith %}
+
+        <h3>
+            {{ worker.first_name }}
+            {{ worker.middle_name or "" }}
+            {{ worker.last_name }}
+        </h3>
+
+        <p>
+            Application Number:
+            <strong>{{ worker.application_number }}</strong>
+        </p>
+
+        <p>
+            Position:
+            <strong>{{ worker.position_applied }}</strong>
+        </p>
+
+        <hr>
+
+        <form method="POST">
+
+            <label for="work_resumption_time">
+                Official Resumption Time
+            </label>
+
+            <input
+                type="time"
+                id="work_resumption_time"
+                name="work_resumption_time"
+                value="{{ worker.work_resumption_time.strftime('%H:%M') if worker.work_resumption_time else '08:00' }}"
+                required
+                style="display:block;width:100%;padding:12px;margin:8px 0 18px;border:1px solid #d1d5db;border-radius:7px;"
+            >
+
+            <label for="work_grace_minutes">
+                Allowed Grace Period (Minutes)
+            </label>
+
+            <input
+                type="number"
+                id="work_grace_minutes"
+                name="work_grace_minutes"
+                min="0"
+                max="240"
+                value="{{ worker.work_grace_minutes if worker.work_grace_minutes is not none else 15 }}"
+                required
+                style="display:block;width:100%;padding:12px;margin:8px 0 18px;border:1px solid #d1d5db;border-radius:7px;"
+            >
+
+            <label for="late_deduction_amount">
+                Deduction Per Late Day (₦)
+            </label>
+
+            <input
+                type="number"
+                id="late_deduction_amount"
+                name="late_deduction_amount"
+                min="0"
+                step="0.01"
+                value="{{ worker.late_deduction_amount or 0 }}"
+                required
+                style="display:block;width:100%;padding:12px;margin:8px 0 18px;border:1px solid #d1d5db;border-radius:7px;"
+            >
+
+            <label style="display:flex;align-items:center;gap:10px;margin:15px 0 22px;">
+                <input
+                    type="checkbox"
+                    name="late_deduction_enabled"
+                    {% if worker.late_deduction_enabled %}checked{% endif %}
+                >
+                Enable automatic late-arrival deduction
+            </label>
+
+            <button
+                type="submit"
+                style="background:#006b3f;color:white;border:0;padding:13px 22px;border-radius:7px;font-weight:bold;cursor:pointer;"
+            >
+                Save Worker Settings
+            </button>
+
+            <a
+                href="{{ url_for('admin_attendance') }}"
+                style="display:inline-block;margin-left:12px;color:#006b3f;text-decoration:none;"
+            >
+                Back to Attendance
+            </a>
+
+        </form>
+
+        <div style="margin-top:24px;padding:15px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:8px;">
+            <strong>Example</strong>
+            <p style="margin-bottom:0;">
+                If resumption is 8:00 AM and the grace period is 15 minutes,
+                arrival after 8:15 AM will attract the configured daily deduction.
+            </p>
+        </div>
+
+    </div>
+
+</div>
+
+{% endblock %}
