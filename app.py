@@ -9899,7 +9899,7 @@ def build_worker_id_card_pdf(application_id):
                 # Place signature neatly above the line
                 pdf.drawImage(
                     signature_image,
-                    6 * mm,
+                    3.5 * mm,
                     6.2 * mm,
                     width=25 * mm,
                     height=6 * mm,
@@ -9918,9 +9918,9 @@ def build_worker_id_card_pdf(application_id):
     pdf.setLineWidth(0.35)
 
     pdf.line(
-        5 * mm,
+        3.5 * mm,
         5.7 * mm,
-        33 * mm,
+        31.5 * mm,
         5.7 * mm
     )
 
@@ -9929,7 +9929,7 @@ def build_worker_id_card_pdf(application_id):
     pdf.setFont("Helvetica-Bold", 4)
 
     pdf.drawString(
-        5 * mm,
+        3.5 * mm,
         3.2 * mm,
         "AUTHORISED SIGNATURE"
     )
