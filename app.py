@@ -5258,54 +5258,49 @@ def admin_monthly_attendance():
                     # DETERMINE STATUS
                     # -----------------------------------------
 
-                    if clock_in and clock_out:
-
-                        raw_status = (
-                            attendance["status"]
-                            or "Present"
-                        )
-
-                        if raw_status.lower() == "late":
-
-                            status = "Late"
-
-                            worker_late += 1
-                            total_late += 1
-
-                        else:
-
-                            status = "Present"
-
-                            worker_present += 1
-                            total_present += 1
-
-                    elif clock_in:
-
+                    # -----------------------------------------
+                    # DETERMINE STATUS
+                    # -----------------------------------------
+                    
+                    raw_status = str(
+                        attendance["status"] or "Present"
+                    ).strip().lower()
+                    
+                    if clock_in and raw_status == "late":
+                    
+                        # Preserve Late status even when clock-out
+                        # has not yet been completed.
+                        status = "Late"
+                    
+                        worker_late += 1
+                        total_late += 1
+                    
+                        # Also record missing clock-out in the
+                        # incomplete attendance summary.
+                        if not clock_out:
+                            worker_incomplete += 1
+                            total_incomplete += 1
+                    
+                    elif clock_in and not clock_out:
+                    
                         status = "Incomplete"
-
+                    
                         worker_incomplete += 1
                         total_incomplete += 1
-
+                    
+                    elif clock_in and clock_out:
+                    
+                        status = "Present"
+                    
+                        worker_present += 1
+                        total_present += 1
+                    
                     else:
-
+                    
                         status = "Absent"
-
+                    
                         worker_absent += 1
                         total_absent += 1
-
-                    daily_records.append({
-
-                        "date": attendance_date,
-
-                        "clock_in": clock_in,
-
-                        "clock_out": clock_out,
-
-                        "total_hours": hours,
-
-                        "status": status
-
-                    })
 
                 # =================================================
                 # ATTENDANCE PERCENTAGE
