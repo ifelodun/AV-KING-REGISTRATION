@@ -18433,7 +18433,14 @@ def applicant_clock_in():
                     )
                     ON CONFLICT
                     (application_id, attendance_date)
-                    DO NOTHING
+                    DO UPDATE SET
+                        scheduled_time = EXCLUDED.scheduled_time,
+                        grace_minutes = EXCLUDED.grace_minutes,
+                        allowed_arrival_time = EXCLUDED.allowed_arrival_time,
+                        actual_clock_in = EXCLUDED.actual_clock_in,
+                        minutes_late = EXCLUDED.minutes_late,
+                        deduction_amount = EXCLUDED.deduction_amount
+                    WHERE late_deductions.payroll_id IS NULL
                     """,
                     (
                         applicant_id,
@@ -20256,7 +20263,14 @@ def create_payroll():
                                 )
                                 ON CONFLICT
                                 (application_id, attendance_date)
-                                DO NOTHING
+                                DO UPDATE SET
+                                    scheduled_time = EXCLUDED.scheduled_time,
+                                    grace_minutes = EXCLUDED.grace_minutes,
+                                    allowed_arrival_time = EXCLUDED.allowed_arrival_time,
+                                    actual_clock_in = EXCLUDED.actual_clock_in,
+                                    minutes_late = EXCLUDED.minutes_late,
+                                    deduction_amount = EXCLUDED.deduction_amount
+                                WHERE late_deductions.payroll_id IS NULL
                                 """,
                                 (
                                     application_id,
