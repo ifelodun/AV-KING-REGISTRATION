@@ -20681,6 +20681,9 @@ def edit_payroll(payroll_id):
                     p.id,
                     p.application_id,
                     p.payroll_month,
+                    p.attendance_period_start,
+                    p.attendance_period_end,
+                    p.other_deduction_reason,
                     p.basic_salary,
                     p.allowance,
                     p.bonus,
@@ -20833,38 +20836,64 @@ def edit_payroll(payroll_id):
                     # PRESERVE AUTOMATIC LATE DEDUCTIONS
                     # =========================================
 
+                    # =========================================
+                    # ATTENDANCE DATE RANGE
+                    # =========================================
+
                     from decimal import Decimal
                     from datetime import datetime
 
+                    start_raw = request.form.get(
+                        "attendance_period_start", ""
+                    ).strip()
+
+                    end_raw = request.form.get(
+                        "attendance_period_end", ""
+                    ).strip()
+
+                    if not start_raw or not end_raw:
+                        raise ValueError(
+                            "Please select both attendance period dates."
+                        )
+
                     try:
-                        month_start = datetime.strptime(
-                            payroll_month,
-                            "%Y-%m"
+                        attendance_period_start = datetime.strptime(
+                            start_raw, "%Y-%m-%d"
                         ).date()
+
+                        attendance_period_end = datetime.strptime(
+                            end_raw, "%Y-%m-%d"
+                        ).date()
+
                     except ValueError:
                         raise ValueError(
-                            "Payroll month must be in YYYY-MM format."
+                            "Please enter valid attendance period dates."
                         )
 
-                    if month_start.month == 12:
-                        next_month = month_start.replace(
-                            year=month_start.year + 1,
-                            month=1,
-                            day=1
-                        )
-                    else:
-                        next_month = month_start.replace(
-                            month=month_start.month + 1,
-                            day=1
+                    if attendance_period_start > attendance_period_end:
+                        raise ValueError(
+                            "The attendance start date cannot be after the end date."
                         )
 
-                    # Get automatic deductions already attached
-                    # to this payroll.
+                    # =========================================
+                    # CHECK WHETHER PAYROLL IS ALREADY PAID
+                    # =========================================
+
+                    is_paid = (
+                        str(payroll["payment_status"] or "")
+                        .strip()
+                        .lower() == "paid"
+                    )
+
+                    # =========================================
+                    # GET AUTOMATIC DEDUCTIONS ALREADY LINKED
+                    # TO THIS PAYROLL
+                    # =========================================
+
                     cur.execute(
                         """
                         SELECT
-                            COALESCE(SUM(deduction_amount), 0) AS total,
-                            COUNT(*) AS record_count
+                            COALESCE(SUM(deduction_amount), 0) AS total
                         FROM late_deductions
                         WHERE payroll_id = %s
                         """,
@@ -20877,60 +20906,88 @@ def edit_payroll(payroll_id):
                         str(linked_row["total"] or 0)
                     )
 
-                    # Do not move a payroll to another month if
-                    # automatic deductions are already attached.
-                    if (
-                        linked_row["record_count"] > 0
-                        and payroll_month != str(payroll["payroll_month"])
-                    ):
-                        raise ValueError(
-                            "This payroll already has automatic late "
-                            "deductions attached. Its month cannot be changed."
-                        )
-
-                    is_paid = (
-                        str(payroll["payment_status"] or "")
-                        .strip()
-                        .lower() == "paid"
+                    # The submitted deduction contains both manual
+                    # and automatic deductions. Recover the manual part.
+                    manual_deduction = (
+                        Decimal(str(deduction or 0)) - linked_auto
                     )
 
+                    if manual_deduction < 0:
+                        manual_deduction = Decimal("0")
+
+                    # =========================================
+                    # HANDLE PAID PAYROLL
+                    # =========================================
+
                     if is_paid:
-                        # Never silently add new late deductions
-                        # to a payroll that has already been paid.
+
+                        old_start = payroll["attendance_period_start"]
+                        old_end = payroll["attendance_period_end"]
+
+                        if isinstance(old_start, datetime):
+                            old_start = old_start.date()
+
+                        if isinstance(old_end, datetime):
+                            old_end = old_end.date()
+
+                        if (
+                            attendance_period_start != old_start
+                            or attendance_period_end != old_end
+                        ):
+                            raise ValueError(
+                                "The attendance period of an already-paid "
+                                "payroll cannot be changed."
+                            )
+
                         automatic_total = linked_auto
 
                     else:
-                        # Include all automatic deductions for the
-                        # selected month, including pending records.
+
+                        # =====================================
+                        # RELEASE OLD DEDUCTIONS LINKED TO THIS
+                        # UNPAID PAYROLL
+                        # =====================================
+
                         cur.execute(
                             """
-                            SELECT COALESCE(SUM(deduction_amount), 0)
-                                AS total
+                            UPDATE late_deductions
+                            SET payroll_id = NULL
+                            WHERE payroll_id = %s
+                            """,
+                            (payroll_id,)
+                        )
+
+                        # =====================================
+                        # GET AUTOMATIC DEDUCTIONS FOR THE NEW
+                        # SELECTED ATTENDANCE DATE RANGE
+                        # =====================================
+
+                        cur.execute(
+                            """
+                            SELECT
+                                COALESCE(SUM(deduction_amount), 0) AS total
                             FROM late_deductions
                             WHERE application_id = %s
                               AND attendance_date >= %s
-                              AND attendance_date < %s
+                              AND attendance_date <= %s
+                              AND payroll_id IS NULL
                             """,
                             (
                                 payroll["application_id"],
-                                month_start,
-                                next_month
+                                attendance_period_start,
+                                attendance_period_end
                             )
                         )
 
-                        month_auto_row = cur.fetchone()
+                        automatic_row = cur.fetchone()
 
                         automatic_total = Decimal(
-                            str(month_auto_row["total"] or 0)
+                            str(automatic_row["total"] or 0)
                         )
 
-                    # The form submits the combined deduction.
-                    # Remove the old automatic portion to recover
-                    # the administrator's manual deduction.
-                    manual_deduction = max(
-                        Decimal("0"),
-                        Decimal(str(deduction or 0)) - linked_auto
-                    )
+                    # =========================================
+                    # COMBINE MANUAL AND AUTOMATIC DEDUCTIONS
+                    # =========================================
 
                     deduction = (
                         manual_deduction + automatic_total
@@ -20993,24 +21050,28 @@ def edit_payroll(payroll_id):
                     cur.execute(
                         """
                         UPDATE payroll
-
                         SET
                             payroll_month = %s,
+                            attendance_period_start = %s,
+                            attendance_period_end = %s,
                             basic_salary = %s,
                             allowance = %s,
                             bonus = %s,
                             deduction = %s,
+                            other_deduction = %s,
                             net_salary = %s,
                             updated_at = CURRENT_TIMESTAMP
-
                         WHERE id = %s
                         """,
                         (
                             payroll_month,
+                            attendance_period_start,
+                            attendance_period_end,
                             basic_salary,
                             allowance,
                             bonus,
                             deduction,
+                            manual_deduction,
                             net_salary,
                             payroll_id
                         )
@@ -21020,6 +21081,11 @@ def edit_payroll(payroll_id):
                     # LINK PENDING AUTOMATIC DEDUCTIONS
                     # =========================================
 
+                    # =========================================
+                    # LINK AUTOMATIC DEDUCTIONS USING THE
+                    # SELECTED ATTENDANCE DATE RANGE
+                    # =========================================
+
                     if not is_paid:
                         cur.execute(
                             """
@@ -21027,17 +21093,16 @@ def edit_payroll(payroll_id):
                             SET payroll_id = %s
                             WHERE application_id = %s
                               AND attendance_date >= %s
-                              AND attendance_date < %s
+                              AND attendance_date <= %s
                               AND payroll_id IS NULL
                             """,
                             (
                                 payroll_id,
                                 payroll["application_id"],
-                                month_start,
-                                next_month
+                                attendance_period_start,
+                                attendance_period_end
                             )
                         )
-
                     # =========================================
                     # VERIFY UPDATE
                     # =========================================
