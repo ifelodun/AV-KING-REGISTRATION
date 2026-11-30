@@ -420,12 +420,75 @@ Edit Payroll | AV KING VETERINARY BUSINESS SUITE
 
             </div>
 
+       
+        </div>
+
+
+        <!-- ATTENDANCE DEDUCTION PERIOD -->
+
+        <div class="section-title">
+
+            <h2>
+                Attendance Deduction Period
+            </h2>
+
+            <p>
+                Update the attendance dates used to calculate automatic lateness deductions.
+            </p>
+
+        </div>
+
+
+        <div class="form-grid">
+
+            <div class="form-group">
+
+                <label for="attendance_period_start">
+                    Attendance Period From
+                </label>
+
+                <input
+                    type="date"
+                    name="attendance_period_start"
+                    id="attendance_period_start"
+                    value="{{ payroll.attendance_period_start or '' }}"
+                    required
+                >
+
+                <span class="field-help">
+                    First date to check for late arrivals.
+                </span>
+
+            </div>
+
+
+            <div class="form-group">
+
+                <label for="attendance_period_end">
+                    Attendance Period To
+                </label>
+
+                <input
+                    type="date"
+                    name="attendance_period_end"
+                    id="attendance_period_end"
+                    value="{{ payroll.attendance_period_end or '' }}"
+                    required
+                >
+
+                <span class="field-help">
+                    Last date to check for late arrivals.
+                </span>
+
+            </div>
+
         </div>
 
 
         <!-- SALARY -->
 
         <div class="section-title">
+
 
             <h2>
                 Salary Breakdown
