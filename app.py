@@ -20956,6 +20956,26 @@ def edit_payroll(payroll_id):
                         # UNPAID PAYROLL
                         # =====================================
 
+                        # Remove this payroll's old deductions
+                        # within the newly selected attendance period.
+                        # They will be recalculated from attendance.
+
+                        cur.execute(
+                            """
+                            DELETE FROM late_deductions
+                            WHERE application_id = %s
+                              AND attendance_date >= %s
+                              AND attendance_date <= %s
+                              AND payroll_id = %s
+                            """,
+                            (
+                                payroll["application_id"],
+                                attendance_period_start,
+                                attendance_period_end,
+                                payroll_id
+                            )
+                        )
+
                         cur.execute(
                             """
                             UPDATE late_deductions
