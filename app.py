@@ -20884,7 +20884,15 @@ def edit_payroll(payroll_id):
                         .strip()
                         .lower() == "paid"
                     )
+                    # =========================================
+                    # PROTECT ALREADY-PAID PAYROLL
+                    # =========================================
 
+                    if is_paid:
+                        raise ValueError(
+                            "This payroll has already been paid. "
+                            "Paid payroll records cannot be edited."
+                        )
                     # =========================================
                     # GET AUTOMATIC DEDUCTIONS ALREADY LINKED
                     # TO THIS PAYROLL
@@ -21078,6 +21086,14 @@ def edit_payroll(payroll_id):
                     )
 
                     # =========================================
+                    # VERIFY PAYROLL UPDATE
+                    # =========================================
+
+                    if cur.rowcount != 1:
+                        raise ValueError(
+                            "Payroll record could not be updated."
+                        )
+                    # =========================================
                     # LINK PENDING AUTOMATIC DEDUCTIONS
                     # =========================================
 
@@ -21103,16 +21119,7 @@ def edit_payroll(payroll_id):
                                 attendance_period_end
                             )
                         )
-                    # =========================================
-                    # VERIFY UPDATE
-                    # =========================================
-
-                    if cur.rowcount != 1:
-
-                        raise ValueError(
-                            "Payroll record could not be updated."
-                        )
-
+                    
                     # =========================================
                     # COMMIT
                     # =========================================
