@@ -19060,22 +19060,30 @@ def applicant_clock_out():
             # "Present".
             # =================================================
 
+            # =====================================================
+            # PRESERVE ORIGINAL ATTENDANCE STATUS
+            # =====================================================
+            
             existing_status = str(
-                attendance["status"] or ""
-            ).strip()
-
-            if early_minutes >= early_before_minutes:
-
+                attendance["status"] or "Present"
+            ).strip().lower()
+            
+            if existing_status == "late":
+            
+                # Never change Late to Present or Early Departure.
+                current_status = "Late"
+            
+            elif existing_status == "early departure":
+            
                 current_status = "Early Departure"
-
-            elif existing_status:
-
-                current_status = existing_status
-
+            
+            elif early_minutes >= early_before_minutes:
+            
+                current_status = "Early Departure"
+            
             else:
-
+            
                 current_status = "Present"
-
             # =================================================
             # DATABASE CLOCK-OUT TIME
             # =================================================
