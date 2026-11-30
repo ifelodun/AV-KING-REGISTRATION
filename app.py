@@ -20144,14 +20144,27 @@ def create_payroll():
                         "0"
                     )
                 )
-
-                deduction = payroll_decimal(
+                other_deduction = payroll_decimal(
                     request.form.get(
-                        "deduction",
+                        "other_deduction",
                         "0"
                     )
                 )
-
+                
+                other_deduction_reason = request.form.get(
+                    "other_deduction_reason",
+                    ""
+                ).strip()
+                
+                if other_deduction < 0:
+                    raise ValueError(
+                        "Other deduction cannot be negative."
+                    )
+                
+                if other_deduction > 0 and not other_deduction_reason:
+                    raise ValueError(
+                        "Please provide the reason for the other deduction."
+                    )
                 # =================================================
                 # CALCULATE NET SALARY
                 # =================================================
@@ -20458,8 +20471,10 @@ def create_payroll():
                     )
                     
                     # Add automatic late deductions to the manual deduction.
+                    # Combine automatic lateness deductions
+                    # with the administrator's other deduction.
                     deduction = (
-                        Decimal(str(deduction or 0))
+                        other_deduction
                         + automatic_late_deduction
                     )
                     
@@ -20489,20 +20504,16 @@ def create_payroll():
                             allowance,
                             bonus,
                             deduction,
+                            other_deduction,
+                            other_deduction_reason,
                             net_salary,
                             payment_status,
                             created_at,
                             updated_at
                         )
                         VALUES (
-                            %s,
-                            %s,
-                            %s,
-                            %s,
-                            %s,
-                            %s,
-                            %s,
-                            'Pending',
+                            %s, %s, %s, %s, %s, %s,
+                            %s, %s, %s, 'Pending',
                             CURRENT_TIMESTAMP,
                             CURRENT_TIMESTAMP
                         )
@@ -20515,6 +20526,8 @@ def create_payroll():
                             allowance,
                             bonus,
                             deduction,
+                            other_deduction,
+                            other_deduction_reason or None,
                             net_salary
                         )
                     )
