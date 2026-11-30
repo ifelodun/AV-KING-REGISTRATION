@@ -17501,7 +17501,6 @@ def applicant_attendance():
             # =================================================
             # GET APPLICANT
             # =================================================
-
             cur.execute(
                 """
                 SELECT
@@ -17512,19 +17511,24 @@ def applicant_attendance():
                     last_name,
                     position_applied,
                     status,
-                    portal_active
-
+                    portal_active,
+            
+                    work_resumption_time,
+                    work_grace_minutes,
+                    late_deduction_amount,
+                    late_deduction_enabled
+            
                 FROM applications
-
+            
                 WHERE id = %s
-
+            
                 LIMIT 1
                 """,
                 (
                     applicant_id,
                 )
             )
-
+            
             applicant = cur.fetchone()
 
             # =================================================
