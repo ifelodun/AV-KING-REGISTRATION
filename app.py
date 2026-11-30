@@ -20965,6 +20965,175 @@ def edit_payroll(payroll_id):
                             (payroll_id,)
                         )
 
+                        # =============================================
+                        # LOAD WORKER'S AUTOMATIC DEDUCTION SETTINGS
+                        # =============================================
+
+                        cur.execute(
+                            """
+                            SELECT
+                                work_resumption_time,
+                                work_grace_minutes,
+                                late_deduction_amount,
+                                late_deduction_enabled
+                            FROM applications
+                            WHERE id = %s
+                            LIMIT 1
+                            """,
+                            (payroll["application_id"],)
+                        )
+
+                        worker_settings = cur.fetchone()
+
+                        if not worker_settings:
+                            raise ValueError(
+                                "Unable to load the worker's attendance settings."
+                            )
+
+                        automatic_enabled = bool(
+                            worker_settings["late_deduction_enabled"]
+                        )
+
+                        daily_deduction = Decimal(
+                            str(
+                                worker_settings["late_deduction_amount"] or 0
+                            )
+                        )
+
+                        # =============================================
+                        # RECOVER LATE ATTENDANCE IN SELECTED DATE RANGE
+                        # =============================================
+
+                        if automatic_enabled and daily_deduction > 0:
+
+                            scheduled_time = normalize_db_time(
+                                worker_settings["work_resumption_time"],
+                                time(8, 0)
+                            )
+
+                            try:
+                                grace_minutes = int(
+                                    worker_settings["work_grace_minutes"]
+                                    if worker_settings["work_grace_minutes"] is not None
+                                    else 15
+                                )
+                            except (TypeError, ValueError):
+                                grace_minutes = 15
+
+                            grace_minutes = max(
+                                0,
+                                min(grace_minutes, 240)
+                            )
+
+                            cur.execute(
+                                """
+                                SELECT
+                                    attendance_date,
+                                    clock_in,
+                                    status
+                                FROM attendance
+                                WHERE worker_id = %s
+                                  AND attendance_date >= %s
+                                  AND attendance_date <= %s
+                                  AND clock_in IS NOT NULL
+                                ORDER BY attendance_date ASC
+                                """,
+                                (
+                                    payroll["application_id"],
+                                    attendance_period_start,
+                                    attendance_period_end
+                                )
+                            )
+
+                            attendance_rows = cur.fetchall()
+
+                            for attendance_row in attendance_rows:
+
+                                actual_clock_in = attendance_row["clock_in"]
+
+                                if isinstance(actual_clock_in, str):
+                                    try:
+                                        actual_clock_in = datetime.fromisoformat(
+                                            actual_clock_in
+                                        )
+                                    except ValueError:
+                                        continue
+
+                                if not isinstance(actual_clock_in, datetime):
+                                    continue
+
+                                attendance_date = attendance_row["attendance_date"]
+
+                                if isinstance(attendance_date, datetime):
+                                    attendance_date = attendance_date.date()
+
+                                allowed_datetime = (
+                                    datetime.combine(
+                                        attendance_date,
+                                        scheduled_time
+                                    )
+                                    + timedelta(minutes=grace_minutes)
+                                )
+
+                                is_late = (
+                                    actual_clock_in > allowed_datetime
+                                    or str(
+                                        attendance_row["status"] or ""
+                                    ).strip().lower() == "late"
+                                )
+
+                                if not is_late:
+                                    continue
+
+                                seconds_late = (
+                                    actual_clock_in - allowed_datetime
+                                ).total_seconds()
+
+                                minutes_late = max(
+                                    0,
+                                    int(seconds_late // 60)
+                                )
+
+                                cur.execute(
+                                    """
+                                    INSERT INTO late_deductions (
+                                        application_id,
+                                        attendance_date,
+                                        scheduled_time,
+                                        grace_minutes,
+                                        allowed_arrival_time,
+                                        actual_clock_in,
+                                        minutes_late,
+                                        deduction_amount
+                                    )
+                                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+
+                                    ON CONFLICT (
+                                        application_id,
+                                        attendance_date
+                                    )
+                                    DO UPDATE SET
+                                        scheduled_time = EXCLUDED.scheduled_time,
+                                        grace_minutes = EXCLUDED.grace_minutes,
+                                        allowed_arrival_time = EXCLUDED.allowed_arrival_time,
+                                        actual_clock_in = EXCLUDED.actual_clock_in,
+                                        minutes_late = EXCLUDED.minutes_late,
+                                        deduction_amount = EXCLUDED.deduction_amount
+
+                                    WHERE late_deductions.payroll_id IS NULL
+                                    """,
+                                    (
+                                        payroll["application_id"],
+                                        attendance_date,
+                                        scheduled_time,
+                                        grace_minutes,
+                                        allowed_datetime.time(),
+                                        actual_clock_in,
+                                        minutes_late,
+                                        daily_deduction
+                                    )
+                                )
+
                         # =====================================
                         # GET AUTOMATIC DEDUCTIONS FOR THE NEW
                         # SELECTED ATTENDANCE DATE RANGE
