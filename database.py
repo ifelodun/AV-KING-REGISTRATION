@@ -1259,7 +1259,18 @@ def init_db():
                 ON damage_payments(status)
             """)
 
+
+            cur.execute("""
+                ALTER TABLE payroll
+                ADD COLUMN IF NOT EXISTS other_deduction
+                NUMERIC(14,2) NOT NULL DEFAULT 0
+            """)
             
+            cur.execute("""
+                ALTER TABLE payroll
+                ADD COLUMN IF NOT EXISTS other_deduction_reason
+                TEXT
+            """)
             # ============================================================
             # PAYROLL INDEXES
             # ============================================================
