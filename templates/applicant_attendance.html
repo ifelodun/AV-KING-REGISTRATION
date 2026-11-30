@@ -219,31 +219,58 @@
 
         </div>
 
-        <!-- INDIVIDUAL WORKER RESUMPTION POLICY -->
+<!-- INDIVIDUAL RESUMPTION TIME -->
 
-        <div class="schedule-item">
-            <div class="schedule-item-icon clock-in-small">
-                ⏰
-            </div>
-            <div>
-                <span>My Resumption Time</span>
-                <strong>
-                    {{ applicant.work_resumption_time.strftime('%I:%M %p') if applicant.work_resumption_time else (settings.clock_in_start.strftime('%I:%M %p') if settings.clock_in_start else 'Not Set') }}
-                </strong>
-            </div>
-        </div>
+<div class="schedule-item">
 
-        <div class="schedule-item">
-            <div class="schedule-item-icon clock-in-small">
-                ✓
-            </div>
-            <div>
-                <span>Allowed Grace Period</span>
-                <strong>
-                    {{ applicant.work_grace_minutes or 0 }} minutes
-                </strong>
-            </div>
-        </div>
+    <div class="schedule-item-icon clock-in-small">
+        ⏰
+    </div>
+
+    <div>
+
+        <span>
+            Your Resumption Time
+        </span>
+
+        <strong>
+            {% if applicant.work_resumption_time %}
+                {{ applicant.work_resumption_time.strftime("%I:%M %p") }}
+            {% else %}
+                Not Set
+            {% endif %}
+        </strong>
+
+    </div>
+
+</div>
+
+
+<!-- ALLOWED GRACE PERIOD -->
+
+<div class="schedule-item">
+
+    <div class="schedule-item-icon radius-small">
+        ⏱
+    </div>
+
+    <div>
+
+        <span>
+            Allowed Grace Period
+        </span>
+
+        <strong>
+            {% if applicant.work_grace_minutes is not none %}
+                {{ applicant.work_grace_minutes }} minutes
+            {% else %}
+                15 minutes
+            {% endif %}
+        </strong>
+
+    </div>
+
+</div>
 
         {% if applicant.late_deduction_enabled %}
         <div class="schedule-item">
