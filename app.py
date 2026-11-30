@@ -20126,16 +20126,17 @@ def create_payroll():
 
                     late_deduction_row = cur.fetchone()
 
-                    automatic_late_deduction = float(
-                        late_deduction_row[
-                            "total_late_deductions"
-                        ] or 0
+                    from decimal import Decimal
+                    
+                    automatic_late_deduction = Decimal(
+                        str(
+                            late_deduction_row["total_late_deductions"] or 0
+                        )
                     )
-
                     # Add automatic deductions to the
                     # administrator's manually entered deduction.
                     deduction = (
-                        deduction
+                        Decimal(str(deduction or 0))
                         + automatic_late_deduction
                     )
 
