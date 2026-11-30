@@ -20169,18 +20169,7 @@ def create_payroll():
                 # CALCULATE NET SALARY
                 # =================================================
 
-                net_salary = calculate_net_salary(
-                    basic_salary,
-                    allowance,
-                    bonus,
-                    deduction
-                )
-
-                if net_salary < 0:
-                    raise ValueError(
-                        "Deduction cannot be greater than total earnings."
-                    )
-
+                
                 with conn.cursor() as cur:
 
                     # =============================================
@@ -20511,68 +20500,9 @@ def create_payroll():
                     # INSERT PAYROLL WITH ATTENDANCE DATE RANGE
                     # =============================================
 
-                    cur.execute(
-                        """
-                        INSERT INTO payroll (
-                            application_id,
-                            payroll_month,
-                            attendance_period_start,
-                            attendance_period_end,
-                            basic_salary,
-                            allowance,
-                            bonus,
-                            deduction,
-                            net_salary,
-                            payment_status,
-                            created_at,
-                            updated_at
-                        )
-                        VALUES (
-                            %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                            'Pending', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-                        )
-                        RETURNING id
-                        """,
-                        (
-                            application_id,
-                            payroll_month,
-                            attendance_period_start,
-                            attendance_period_end,
-                            basic_salary,
-                            allowance,
-                            bonus,
-                            deduction,
-                            net_salary
-                        )
-                    )
-
-                    payroll_row = cur.fetchone()
 
                     # =============================================
-                    # LINK THESE LATE DEDUCTIONS TO THIS PAYROLL
-                    # =============================================
-
-                    if payroll_row:
-                        cur.execute(
-                            """
-                            UPDATE late_deductions
-                            SET payroll_id = %s
-                            WHERE application_id = %s
-                              AND attendance_date >= %s
-                              AND attendance_date <= %s
-                              AND payroll_id IS NULL
-                            """,
-                            (
-                                payroll_row["id"],
-                                application_id,
-                                attendance_period_start,
-                                attendance_period_end
-                            )
-                        )
-
-
-                    # =============================================
-                    # INSERT PAYROLL
+                    # INSERT PAYROLL ONCE WITH ATTENDANCE PERIOD
                     # =============================================
 
                     cur.execute(
@@ -20580,6 +20510,8 @@ def create_payroll():
                         INSERT INTO payroll (
                             application_id,
                             payroll_month,
+                            attendance_period_start,
+                            attendance_period_end,
                             basic_salary,
                             allowance,
                             bonus,
@@ -20592,16 +20524,17 @@ def create_payroll():
                             updated_at
                         )
                         VALUES (
-                            %s, %s, %s, %s, %s, %s,
-                            %s, %s, %s, 'Pending',
-                            CURRENT_TIMESTAMP,
-                            CURRENT_TIMESTAMP
+                            %s, %s, %s, %s, %s, %s, %s,
+                            %s, %s, %s, %s, 'Pending',
+                            CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
                         )
                         RETURNING id
                         """,
                         (
                             application_id,
                             payroll_month,
+                            attendance_period_start,
+                            attendance_period_end,
                             basic_salary,
                             allowance,
                             bonus,
@@ -20614,24 +20547,33 @@ def create_payroll():
 
                     payroll_row = cur.fetchone()
 
-                    if payroll_row and automatic_late_deduction > 0:
-
-                        cur.execute(
-                            """
-                            UPDATE late_deductions
-                            SET payroll_id = %s
-                            WHERE application_id = %s
-                              AND attendance_date >= %s
-                              AND attendance_date < %s
-                              AND payroll_id IS NULL
-                            """,
-                            (
-                                payroll_row["id"],
-                                application_id,
-                                month_start,
-                                next_month
-                            )
+                    if not payroll_row:
+                        raise ValueError(
+                            "Payroll could not be created."
                         )
+
+                    # =============================================
+                    # LINK LATE DEDUCTIONS TO THIS PAYROLL
+                    # USING THE SELECTED ATTENDANCE PERIOD
+                    # =============================================
+
+                    cur.execute(
+                        """
+                        UPDATE late_deductions
+                        SET payroll_id = %s
+                        WHERE application_id = %s
+                          AND attendance_date >= %s
+                          AND attendance_date <= %s
+                          AND payroll_id IS NULL
+                        """,
+                        (
+                            payroll_row["id"],
+                            application_id,
+                            attendance_period_start,
+                            attendance_period_end
+                        )
+                    )
+
 
                 conn.commit()
 
