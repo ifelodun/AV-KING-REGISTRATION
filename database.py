@@ -943,6 +943,81 @@ def init_db():
                 """
             )
 
+
+            # ============================================================
+            # INDIVIDUAL ATTENDANCE SETTINGS FOR APPROVED WORKERS
+            # ============================================================
+
+            cur.execute("""
+                ALTER TABLE applications
+                ADD COLUMN IF NOT EXISTS work_resumption_time TIME
+            """)
+
+            cur.execute("""
+                ALTER TABLE applications
+                ADD COLUMN IF NOT EXISTS work_grace_minutes INTEGER
+                NOT NULL DEFAULT 15
+            """)
+
+            cur.execute("""
+                ALTER TABLE applications
+                ADD COLUMN IF NOT EXISTS late_deduction_amount NUMERIC(12, 2)
+                NOT NULL DEFAULT 0
+            """)
+
+            cur.execute("""
+                ALTER TABLE applications
+                ADD COLUMN IF NOT EXISTS late_deduction_enabled BOOLEAN
+                NOT NULL DEFAULT FALSE
+            """)
+
+            # ============================================================
+            # LATE ARRIVAL DEDUCTION HISTORY
+            # One deduction per approved worker per attendance date
+            # ============================================================
+
+            cur.execute("""
+                CREATE TABLE IF NOT EXISTS late_deductions (
+
+                    id SERIAL PRIMARY KEY,
+
+                    application_id INTEGER NOT NULL
+                        REFERENCES applications(id)
+                        ON DELETE CASCADE,
+
+                    attendance_date DATE NOT NULL,
+
+                    scheduled_time TIME NOT NULL,
+
+                    grace_minutes INTEGER NOT NULL DEFAULT 15,
+
+                    allowed_arrival_time TIME NOT NULL,
+
+                    actual_clock_in TIMESTAMP NOT NULL,
+
+                    minutes_late INTEGER NOT NULL DEFAULT 0,
+
+                    deduction_amount NUMERIC(12, 2)
+                        NOT NULL DEFAULT 0,
+
+                    payroll_id INTEGER NULL
+                        REFERENCES payroll(id)
+                        ON DELETE SET NULL,
+
+                    created_at TIMESTAMP
+                        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+                    CONSTRAINT unique_worker_late_deduction
+                        UNIQUE (application_id, attendance_date)
+                )
+            """)
+
+            cur.execute("""
+                CREATE INDEX IF NOT EXISTS
+                idx_late_deductions_application_date
+                ON late_deductions(application_id, attendance_date)
+            """)
+
             # =====================================================
             # APPLICANT MESSAGES / INTERVIEW COMMUNICATION
             # =====================================================
