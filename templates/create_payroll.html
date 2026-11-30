@@ -439,20 +439,44 @@ Create Payroll | AV KING VETERINARY BUSINESS SUITE
 
             <div class="form-group">
 
-                <label for="deduction">
-                    Deduction (₦)
-                </label>
+    <label for="other_deduction">
+        Other Deduction (₦)
+    </label>
 
-                <input
-                    type="number"
-                    name="deduction"
-                    id="deduction"
-                    min="0"
-                    step="0.01"
-                    value="0"
-                >
+    <input
+        type="number"
+        name="other_deduction"
+        id="other_deduction"
+        min="0"
+        step="0.01"
+        value="0"
+    >
 
-            </div>
+    <span class="help-text">
+        Enter any additional deduction approved by Management.
+    </span>
+
+</div>
+
+<div class="form-group full">
+
+    <label for="other_deduction_reason">
+        Reason for Other Deduction
+    </label>
+
+    <input
+        type="text"
+        name="other_deduction_reason"
+        id="other_deduction_reason"
+        maxlength="500"
+        placeholder="Example: Sales shortage, mis-sold product or damaged goods"
+    >
+
+    <span class="help-text">
+        Explain why the additional deduction is being made.
+    </span>
+
+</div>
 
         </div>
 
@@ -509,22 +533,18 @@ Create Payroll | AV KING VETERINARY BUSINESS SUITE
     const positionDisplay =
         document.getElementById("position_display");
 
+    applicantSelect.addEventListener("change", function () {
 
-    applicantSelect.addEventListener(
-        "change",
-        function () {
+        const option =
+            this.options[this.selectedIndex];
 
-            const option =
-                this.options[this.selectedIndex];
+        nameDisplay.value =
+            option.dataset.name || "";
 
-            nameDisplay.value =
-                option.dataset.name || "";
+        positionDisplay.value =
+            option.dataset.position || "";
 
-            positionDisplay.value =
-                option.dataset.position || "";
-
-        }
-    );
+    });
 
 
     const basic =
@@ -536,8 +556,8 @@ Create Payroll | AV KING VETERINARY BUSINESS SUITE
     const bonus =
         document.getElementById("bonus");
 
-    const deduction =
-        document.getElementById("deduction");
+    const otherDeduction =
+        document.getElementById("other_deduction");
 
     const preview =
         document.getElementById("netSalaryPreview");
@@ -554,26 +574,20 @@ Create Payroll | AV KING VETERINARY BUSINESS SUITE
         const bonusValue =
             parseFloat(bonus.value) || 0;
 
-        const deductionValue =
-            parseFloat(deduction.value) || 0;
-
+        const otherDeductionValue =
+            parseFloat(otherDeduction.value) || 0;
 
         const net =
             basicValue
             + allowanceValue
             + bonusValue
-            - deductionValue;
-
+            - otherDeductionValue;
 
         preview.textContent =
-            "₦" +
-            net.toLocaleString(
-                "en-NG",
-                {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2
-                }
-            );
+            "₦" + net.toLocaleString("en-NG", {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            });
 
     }
 
@@ -582,14 +596,19 @@ Create Payroll | AV KING VETERINARY BUSINESS SUITE
         basic,
         allowance,
         bonus,
-        deduction
-    ].forEach(
-        field => field.addEventListener(
+        otherDeduction
+    ].forEach(function (field) {
+
+        field.addEventListener(
             "input",
             calculateNetSalary
-        )
-    );
+        );
+
+    });
+
+    calculateNetSalary();
 
 </script>
+
 
 {% endblock %}
