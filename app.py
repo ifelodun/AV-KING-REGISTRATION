@@ -4842,6 +4842,175 @@ def admin_attendance():
 
     )
 
+# ============================================================
+# INDIVIDUAL WORKER ATTENDANCE SETTINGS
+# ============================================================
+
+@app.route(
+    "/admin/attendance/worker/<int:worker_id>/settings",
+    methods=["GET", "POST"]
+)
+def admin_worker_attendance_settings(worker_id):
+
+    if not admin_required():
+        return redirect(url_for("admin_login"))
+
+    conn = None
+
+    try:
+        conn = get_db()
+
+        with conn.cursor() as cur:
+
+            # Only approved and active workers are configurable.
+            cur.execute("""
+                SELECT
+                    id,
+                    application_number,
+                    first_name,
+                    middle_name,
+                    last_name,
+                    position_applied,
+                    status,
+                    portal_active,
+                    work_resumption_time,
+                    work_grace_minutes,
+                    late_deduction_amount,
+                    late_deduction_enabled
+                FROM applications
+                WHERE id = %s
+                  AND LOWER(TRIM(COALESCE(status, ''))) = 'approved'
+                  AND portal_active = TRUE
+                LIMIT 1
+            """, (worker_id,))
+
+            worker = cur.fetchone()
+
+            if not worker:
+                flash(
+                    "Only approved and active workers can have attendance settings.",
+                    "error"
+                )
+                return redirect(url_for("admin_attendance"))
+
+            if request.method == "POST":
+
+                resumption_time = request.form.get(
+                    "work_resumption_time", ""
+                ).strip()
+
+                grace_raw = request.form.get(
+                    "work_grace_minutes", "15"
+                ).strip()
+
+                deduction_raw = request.form.get(
+                    "late_deduction_amount", "0"
+                ).strip()
+
+                deduction_enabled = (
+                    request.form.get("late_deduction_enabled") == "on"
+                )
+
+                if not resumption_time:
+                    raise ValueError("Please enter the worker's resumption time.")
+
+                try:
+                    datetime.strptime(resumption_time, "%H:%M")
+                except ValueError:
+                    raise ValueError("Invalid resumption time.")
+
+                try:
+                    grace_minutes = int(grace_raw)
+                except (TypeError, ValueError):
+                    raise ValueError("Grace period must be a whole number.")
+
+                try:
+                    deduction_amount = float(deduction_raw)
+                except (TypeError, ValueError):
+                    raise ValueError("Enter a valid deduction amount.")
+
+                if grace_minutes < 0 or grace_minutes > 240:
+                    raise ValueError("Grace period must be between 0 and 240 minutes.")
+
+                if deduction_amount < 0:
+                    raise ValueError("Deduction amount cannot be negative.")
+
+                if deduction_enabled and deduction_amount <= 0:
+                    raise ValueError("Enter a deduction amount greater than zero.")
+
+                cur.execute("""
+                    UPDATE applications
+                    SET
+                        work_resumption_time = %s,
+                        work_grace_minutes = %s,
+                        late_deduction_amount = %s,
+                        late_deduction_enabled = %s,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id = %s
+                      AND LOWER(TRIM(COALESCE(status, ''))) = 'approved'
+                      AND portal_active = TRUE
+                """, (
+                    resumption_time,
+                    grace_minutes,
+                    deduction_amount,
+                    deduction_enabled,
+                    worker_id
+                ))
+
+                if cur.rowcount != 1:
+                    raise ValueError("Worker settings could not be saved.")
+
+                conn.commit()
+
+                flash(
+                    "Worker attendance settings saved successfully.",
+                    "success"
+                )
+
+                return redirect(
+                    url_for(
+                        "admin_worker_attendance_settings",
+                        worker_id=worker_id
+                    )
+                )
+
+        return render_template(
+            "worker_attendance_settings.html",
+            worker=worker
+        )
+
+    except ValueError as e:
+        if conn:
+            conn.rollback()
+
+        flash(str(e), "error")
+
+        return redirect(
+            url_for(
+                "admin_worker_attendance_settings",
+                worker_id=worker_id
+            )
+        )
+
+    except Exception:
+        if conn:
+            conn.rollback()
+
+        app.logger.exception(
+            "Unable to update individual worker attendance settings."
+        )
+
+        flash(
+            "Unable to save attendance settings. Please try again.",
+            "error"
+        )
+
+        return redirect(url_for("admin_attendance"))
+
+    finally:
+        if conn:
+            conn.close()
+
 @app.route("/admin/attendance/monthly")
 def admin_monthly_attendance():
 
@@ -8186,6 +8355,7 @@ def process_attendance_status(
                 """
                 SELECT
                     attendance_enabled,
+                    clock_in_start,
                     clock_in_end,
                     clock_out_start,
                     clock_out_end,
@@ -8227,7 +8397,9 @@ def process_attendance_status(
                     id,
                     application_number,
                     first_name,
-                    last_name
+                    last_name,
+                    work_resumption_time,
+                    work_grace_minutes
 
                 FROM applications
 
@@ -8382,43 +8554,41 @@ def process_attendance_status(
                 # =================================================
                 # DETERMINE LATE STATUS
                 # =================================================
+                # =================================================
+                # DETERMINE LATE STATUS USING WORKER'S OWN SCHEDULE
+                # =================================================
 
                 record_status = "Present"
 
-                if settings["clock_in_end"]:
+                worker_resumption = normalize_db_time(
+                    worker["work_resumption_time"],
+                    settings["clock_in_end"]
+                )
 
-                    clock_in_end = settings[
-                        "clock_in_end"
-                    ]
-
-                    late_after_minutes = int(
-                        settings[
-                            "late_after_minutes"
-                        ] or 0
+                try:
+                    worker_grace = int(
+                        worker["work_grace_minutes"]
+                        if worker["work_grace_minutes"] is not None
+                        else 15
                     )
+                except (ValueError, TypeError):
+                    worker_grace = 15
 
-                    allowed_time = (
-                        datetime.combine(
-                            attendance_date,
-                            clock_in_end
-                        )
-                        + timedelta(
-                            minutes=late_after_minutes
-                        )
+                worker_grace = max(
+                    0,
+                    min(worker_grace, 240)
+                )
+
+                worker_allowed_time = (
+                    datetime.combine(
+                        attendance_date,
+                        worker_resumption
                     )
+                    + timedelta(minutes=worker_grace)
+                )
 
-                    if clock_in > allowed_time:
-
-                        record_status = "Late"
-
-                # =================================================
-                # INCOMPLETE
-                # =================================================
-
-                if clock_in and not clock_out:
-
-                    record_status = "Incomplete"
-
+                if clock_in > worker_allowed_time:
+                    record_status = "Late"
                 # =================================================
                 # UPDATE RECORD
                 # =================================================
@@ -17711,7 +17881,11 @@ def applicant_clock_in():
                     first_name,
                     last_name,
                     status,
-                    portal_active
+                    portal_active,
+                    work_resumption_time,
+                    work_grace_minutes,
+                    late_deduction_amount,
+                    late_deduction_enabled
 
                 FROM applications
 
@@ -18046,36 +18220,74 @@ def applicant_clock_in():
             # CALCULATE LATE STATUS
             # =================================================
 
-            try:
+            # =================================================
+            # INDIVIDUAL WORKER LATE-ARRIVAL CALCULATION
+            # =================================================
 
-                late_after_minutes = int(
-                    settings["late_after_minutes"]
-                    or 15
-                )
-
-            except (
-                ValueError,
-                TypeError
-            ):
-
-                late_after_minutes = 15
-
-            if late_after_minutes < 0:
-
-                late_after_minutes = 15
-
-            late_minutes = calculate_lateness_minutes(
-                nigeria_time,
+            scheduled_time = normalize_db_time(
+                applicant["work_resumption_time"],
                 clock_in_start
             )
 
-            if late_minutes >= late_after_minutes:
+            try:
+                grace_minutes = int(
+                    applicant["work_grace_minutes"]
+                    if applicant["work_grace_minutes"] is not None
+                    else 15
+                )
+            except (ValueError, TypeError):
+                grace_minutes = 15
 
-                attendance_status = "Late"
+            grace_minutes = max(0, min(grace_minutes, 240))
 
-            else:
+            scheduled_datetime = datetime.combine(
+                nigeria_date,
+                scheduled_time
+            )
 
-                attendance_status = "Present"
+            allowed_datetime = (
+                scheduled_datetime
+                + timedelta(minutes=grace_minutes)
+            )
+
+            actual_datetime = datetime.combine(
+                nigeria_date,
+                nigeria_time
+            )
+
+            seconds_late = (
+                actual_datetime - allowed_datetime
+            ).total_seconds()
+
+            late_minutes = max(
+                0,
+                int(seconds_late // 60)
+            )
+
+            is_late = actual_datetime > allowed_datetime
+
+            attendance_status = (
+                "Late" if is_late else "Present"
+            )
+
+            try:
+                daily_late_deduction = float(
+                    applicant["late_deduction_amount"] or 0
+                )
+            except (ValueError, TypeError):
+                daily_late_deduction = 0
+
+            deduction_enabled = bool(
+                applicant["late_deduction_enabled"]
+            )
+
+            # =================================================
+            # DATABASE TIMESTAMP
+            # =================================================
+
+            db_clock_in = nigeria_now.replace(
+                tzinfo=None
+            )
 
             # =================================================
             # DATABASE TIMESTAMP
@@ -18184,6 +18396,60 @@ def applicant_clock_in():
                         db_clock_in,
                         db_clock_in
                     )
+                )
+
+            # =================================================
+            # RECORD AUTOMATIC LATE DEDUCTION
+            # =================================================
+
+            deduction_recorded = False
+
+            if (
+                is_late
+                and deduction_enabled
+                and daily_late_deduction > 0
+            ):
+
+                allowed_arrival_time = (
+                    allowed_datetime.time()
+                )
+
+                cur.execute(
+                    """
+                    INSERT INTO late_deductions
+                    (
+                        application_id,
+                        attendance_date,
+                        scheduled_time,
+                        grace_minutes,
+                        allowed_arrival_time,
+                        actual_clock_in,
+                        minutes_late,
+                        deduction_amount
+                    )
+                    VALUES
+                    (
+                        %s, %s, %s, %s,
+                        %s, %s, %s, %s
+                    )
+                    ON CONFLICT
+                    (application_id, attendance_date)
+                    DO NOTHING
+                    """,
+                    (
+                        applicant_id,
+                        nigeria_date,
+                        scheduled_time,
+                        grace_minutes,
+                        allowed_arrival_time,
+                        db_clock_in,
+                        late_minutes,
+                        daily_late_deduction
+                    )
+                )
+
+                deduction_recorded = (
+                    cur.rowcount == 1
                 )
 
             # =================================================
@@ -19813,6 +20079,80 @@ def create_payroll():
                         )
 
                     # =============================================
+                    # ADD AUTOMATIC LATE DEDUCTIONS FOR THIS MONTH
+                    # =============================================
+
+                    try:
+                        month_start = datetime.strptime(
+                            payroll_month,
+                            "%Y-%m"
+                        ).date()
+                    except ValueError:
+                        raise ValueError(
+                            "Payroll month must be in YYYY-MM format."
+                        )
+
+                    if month_start.month == 12:
+                        next_month = month_start.replace(
+                            year=month_start.year + 1,
+                            month=1,
+                            day=1
+                        )
+                    else:
+                        next_month = month_start.replace(
+                            month=month_start.month + 1,
+                            day=1
+                        )
+
+                    cur.execute(
+                        """
+                        SELECT
+                            COALESCE(
+                                SUM(deduction_amount),
+                                0
+                            ) AS total_late_deductions
+                        FROM late_deductions
+                        WHERE application_id = %s
+                          AND attendance_date >= %s
+                          AND attendance_date < %s
+                          AND payroll_id IS NULL
+                        """,
+                        (
+                            application_id,
+                            month_start,
+                            next_month
+                        )
+                    )
+
+                    late_deduction_row = cur.fetchone()
+
+                    automatic_late_deduction = float(
+                        late_deduction_row[
+                            "total_late_deductions"
+                        ] or 0
+                    )
+
+                    # Add automatic deductions to the
+                    # administrator's manually entered deduction.
+                    deduction = (
+                        deduction
+                        + automatic_late_deduction
+                    )
+
+                    # Recalculate final net salary.
+                    net_salary = calculate_net_salary(
+                        basic_salary,
+                        allowance,
+                        bonus,
+                        deduction
+                    )
+
+                    if net_salary < 0:
+                        raise ValueError(
+                            "Total deductions exceed the worker's earnings."
+                        )
+
+                    # =============================================
                     # INSERT PAYROLL
                     # =============================================
 
@@ -19854,6 +20194,27 @@ def create_payroll():
                             net_salary
                         )
                     )
+
+                    payroll_row = cur.fetchone()
+
+                    if payroll_row and automatic_late_deduction > 0:
+
+                        cur.execute(
+                            """
+                            UPDATE late_deductions
+                            SET payroll_id = %s
+                            WHERE application_id = %s
+                              AND attendance_date >= %s
+                              AND attendance_date < %s
+                              AND payroll_id IS NULL
+                            """,
+                            (
+                                payroll_row["id"],
+                                application_id,
+                                month_start,
+                                next_month
+                            )
+                        )
 
                 conn.commit()
 
