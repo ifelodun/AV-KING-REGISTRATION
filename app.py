@@ -21952,7 +21952,8 @@ def applicant_payslip(payroll_id):
                     a.email,
                     a.address,
                     a.status AS application_status,
-                    a.passport_url
+                    a.passport_url,
+                    a.passport_filename
 
                 FROM payroll p
 
@@ -22137,11 +22138,53 @@ def applicant_payslip(payroll_id):
         # =====================================================
         # DOWNLOAD APPLICANT PASSPORT
         # =====================================================
-
-        passport_path = download_cloudinary_image(
-            payroll["passport_url"],
-            "applicant_passport_"
+        # =====================================================
+        # DOWNLOAD APPLICANT PASSPORT
+        # SUPPORT CLOUDINARY AND OLD LOCAL UPLOADS
+        # =====================================================
+        
+        passport_path = None
+        
+        passport_url = (
+            payroll.get("passport_url")
+            or payroll.get("passport_filename")
+            or ""
         )
+        
+        passport_url = str(passport_url).strip()
+        
+        if passport_url:
+        
+            if passport_url.startswith(("http://", "https://")):
+        
+                passport_path = download_cloudinary_image(
+                    passport_url,
+                    "applicant_passport_"
+                )
+        
+            else:
+        
+                passport_filename = os.path.basename(
+                    passport_url
+                )
+        
+                local_passport_path = os.path.join(
+                    app.root_path,
+                    "static",
+                    "uploads",
+                    passport_filename
+                )
+        
+                if os.path.isfile(local_passport_path):
+        
+                    passport_path = local_passport_path
+        
+                else:
+        
+                    app.logger.warning(
+                        "Applicant passport file not found: %s",
+                        passport_filename
+                    )
 
         # =====================================================
         # DOCUMENT SETTINGS
