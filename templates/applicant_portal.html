@@ -982,54 +982,6 @@
 
     </section>
 
-<!-- =====================================================
-     OFFICIAL WORKER ID CARD
-     ===================================================== -->
-
-{% if application.status == "Approved" %}
-
-<section class="worker-id-card-panel">
-
-    <div>
-        <h2>Official Worker ID Card</h2>
-
-        <p>
-            Your application has been approved. Your official
-            employee identification card is available.
-        </p>
-
-        <p>
-            Worker ID:
-            <strong>
-                {{ worker_id or "Available when generated" }}
-            </strong>
-        </p>
-    </div>
-
-    <div class="worker-id-card-actions">
-
-        <a
-            href="{{ url_for('applicant_worker_id_card') }}"
-            class="worker-id-card-link"
-            target="_blank"
-            rel="noopener"
-        >
-            View / Print ID Card
-        </a>
-
-        <a
-            href="{{ url_for('applicant_worker_id_card', download=1) }}"
-            class="worker-id-card-link secondary"
-        >
-            Download PDF
-        </a>
-
-    </div>
-
-</section>
-
-{% endif %}
-
 
     <!-- =====================================================
          APPLICATION NUMBER
