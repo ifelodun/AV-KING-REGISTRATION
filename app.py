@@ -21890,19 +21890,22 @@ def applicant_payroll():
 # ============================================================
 # APPLICANT PAYSLIP
 # ============================================================
+
+# ============================================================
+# APPLICANT PAYSLIP
+# ============================================================
+
 @app.route(
     "/applicant/payslip/<int:payroll_id>",
     methods=["GET"]
 )
 def applicant_payslip(payroll_id):
+
     """
     Generate a professional applicant payslip PDF.
 
-    The logged-in applicant can only access their own
-    payroll record.
-
-    Company logo and applicant passport are loaded from
-    Cloudinary when available.
+    Each page receives a PAID watermark when payment
+    has actually been confirmed.
     """
 
     applicant_id = session.get("applicant_id")
@@ -21912,21 +21915,17 @@ def applicant_payslip(payroll_id):
             "Please log in to your applicant portal first.",
             "warning"
         )
-
-        return redirect(
-            url_for("applicant_login")
-        )
+        return redirect(url_for("applicant_login"))
 
     conn = None
 
     try:
-
         conn = get_db()
 
         with conn.cursor() as cur:
 
             # =================================================
-            # GET PAYROLL + APPLICANT
+            # GET PAYROLL AND APPLICANT
             # =================================================
 
             cur.execute(
@@ -21974,12 +21973,10 @@ def applicant_payslip(payroll_id):
             payroll = cur.fetchone()
 
             if not payroll:
-
                 flash(
                     "Payslip not found or access denied.",
                     "error"
                 )
-
                 return redirect(
                     url_for("applicant_payroll")
                 )
@@ -21993,12 +21990,10 @@ def applicant_payslip(payroll_id):
             ).strip().lower()
 
             if application_status != "approved":
-
                 flash(
                     "Payslips are only available to approved applicants.",
                     "warning"
                 )
-
                 return redirect(
                     url_for("applicant_payroll")
                 )
@@ -22014,7 +22009,6 @@ def applicant_payslip(payroll_id):
             company_logo_url = None
 
             try:
-
                 cur.execute(
                     """
                     SELECT
@@ -22032,40 +22026,33 @@ def applicant_payslip(payroll_id):
                 settings = cur.fetchone()
 
                 if settings:
-
                     company_name = (
                         settings["company_name"]
                         or company_name
                     )
 
                     company_email = (
-                        settings["company_email"]
-                        or ""
+                        settings["company_email"] or ""
                     )
 
                     company_phone = (
-                        settings["company_phone"]
-                        or ""
+                        settings["company_phone"] or ""
                     )
 
                     company_address = (
-                        settings["company_address"]
-                        or ""
+                        settings["company_address"] or ""
                     )
 
                     company_logo_url = (
-                        settings["logo"]
-                        or None
+                        settings["logo"] or None
                     )
 
             except Exception:
-
                 app.logger.exception(
                     "Unable to load company settings for payslip."
                 )
 
     except Exception:
-
         if conn:
             conn.rollback()
 
@@ -22084,7 +22071,6 @@ def applicant_payslip(payroll_id):
         )
 
     finally:
-
         if conn:
             conn.close()
 
@@ -22101,19 +22087,15 @@ def applicant_payslip(payroll_id):
     temp_file.close()
 
     # =========================================================
-    # HELPER: DOWNLOAD CLOUDINARY IMAGE
+    # DOWNLOAD CLOUDINARY IMAGES
     # =========================================================
 
-    def download_cloudinary_image(
-        image_url,
-        prefix
-    ):
+    def download_cloudinary_image(image_url, prefix):
 
         if not image_url:
             return None
 
         try:
-
             response = requests.get(
                 image_url,
                 timeout=15
@@ -22127,20 +22109,15 @@ def applicant_payslip(payroll_id):
                 delete=False
             )
 
-            image_file.write(
-                response.content
-            )
-
+            image_file.write(response.content)
             image_file.close()
 
             return image_file.name
 
         except Exception:
-
             app.logger.exception(
                 "Unable to download image from Cloudinary."
             )
-
             return None
 
     logo_path = None
@@ -22167,30 +22144,27 @@ def applicant_payslip(payroll_id):
         )
 
         # =====================================================
-        # DOCUMENT
+        # DOCUMENT SETTINGS
         # =====================================================
 
         doc = SimpleDocTemplate(
             pdf_path,
             pagesize=A4,
-
             rightMargin=18 * mm,
             leftMargin=18 * mm,
             topMargin=16 * mm,
-            bottomMargin=18 * mm,
-
+            bottomMargin=20 * mm,
             title=(
                 f"Payslip - "
                 f"{payroll['application_number']}"
             ),
-
             author=company_name
         )
 
         styles = getSampleStyleSheet()
 
         # =====================================================
-        # CUSTOM STYLES
+        # PROFESSIONAL STYLES
         # =====================================================
 
         company_style = ParagraphStyle(
@@ -22302,33 +22276,27 @@ def applicant_payslip(payroll_id):
         content = []
 
         # =====================================================
-        # HEADER WITH LOGO LEFT + PASSPORT RIGHT
+        # COMPANY HEADER
         # =====================================================
 
         header_left = []
 
         if logo_path:
-
             try:
-
                 logo = Image(
                     logo_path,
                     width=28 * mm,
                     height=28 * mm
                 )
-
                 logo.hAlign = "LEFT"
-
                 header_left.append(logo)
 
             except Exception:
-
                 app.logger.exception(
                     "Unable to place company logo on payslip."
                 )
 
-        else:
-
+        if not header_left:
             header_left.append(
                 Paragraph(
                     "<b>AV KING</b>",
@@ -22347,7 +22315,6 @@ def applicant_payslip(payroll_id):
                 company_name,
                 company_style
             ),
-
             Paragraph(
                 "VETERINARY BUSINESS SUITE",
                 subtitle_style
@@ -22355,7 +22322,6 @@ def applicant_payslip(payroll_id):
         ]
 
         if company_address:
-
             header_center.append(
                 Paragraph(
                     str(company_address),
@@ -22366,17 +22332,12 @@ def applicant_payslip(payroll_id):
         contact_line = []
 
         if company_phone:
-            contact_line.append(
-                str(company_phone)
-            )
+            contact_line.append(str(company_phone))
 
         if company_email:
-            contact_line.append(
-                str(company_email)
-            )
+            contact_line.append(str(company_email))
 
         if contact_line:
-
             header_center.append(
                 Paragraph(
                     " | ".join(contact_line),
@@ -22387,29 +22348,21 @@ def applicant_payslip(payroll_id):
         header_right = []
 
         if passport_path:
-
             try:
-
                 passport = Image(
                     passport_path,
                     width=27 * mm,
                     height=34 * mm
                 )
-
                 passport.hAlign = "RIGHT"
-
-                header_right.append(
-                    passport
-                )
+                header_right.append(passport)
 
             except Exception:
-
                 app.logger.exception(
                     "Unable to place passport on payslip."
                 )
 
-        else:
-
+        if not header_right:
             header_right.append(
                 Paragraph(
                     "PASSPORT<br/>PHOTO",
@@ -22425,13 +22378,11 @@ def applicant_payslip(payroll_id):
             )
 
         header_table = Table(
-            [
-                [
-                    header_left,
-                    header_center,
-                    header_right
-                ]
-            ],
+            [[
+                header_left,
+                header_center,
+                header_right
+            ]],
             colWidths=[
                 38 * mm,
                 108 * mm,
@@ -22440,81 +22391,69 @@ def applicant_payslip(payroll_id):
         )
 
         header_table.setStyle(
-            TableStyle(
-                [
-                    (
-                        "VALIGN",
-                        (0, 0),
-                        (-1, -1),
-                        "MIDDLE"
-                    ),
-
-                    (
-                        "ALIGN",
-                        (0, 0),
-                        (0, 0),
-                        "LEFT"
-                    ),
-
-                    (
-                        "ALIGN",
-                        (1, 0),
-                        (1, 0),
-                        "CENTER"
-                    ),
-
-                    (
-                        "ALIGN",
-                        (2, 0),
-                        (2, 0),
-                        "RIGHT"
-                    ),
-
-                    (
-                        "BOX",
-                        (2, 0),
-                        (2, 0),
-                        0.5,
-                        colors.HexColor("#d1d5db")
-                    ),
-
-                    (
-                        "LEFTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        3
-                    ),
-
-                    (
-                        "RIGHTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        3
-                    ),
-
-                    (
-                        "TOPPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        3
-                    ),
-
-                    (
-                        "BOTTOMPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        3
-                    )
-                ]
-            )
+            TableStyle([
+                (
+                    "VALIGN",
+                    (0, 0),
+                    (-1, -1),
+                    "MIDDLE"
+                ),
+                (
+                    "ALIGN",
+                    (0, 0),
+                    (0, 0),
+                    "LEFT"
+                ),
+                (
+                    "ALIGN",
+                    (1, 0),
+                    (1, 0),
+                    "CENTER"
+                ),
+                (
+                    "ALIGN",
+                    (2, 0),
+                    (2, 0),
+                    "RIGHT"
+                ),
+                (
+                    "BOX",
+                    (2, 0),
+                    (2, 0),
+                    0.5,
+                    colors.HexColor("#d1d5db")
+                ),
+                (
+                    "LEFTPADDING",
+                    (0, 0),
+                    (-1, -1),
+                    3
+                ),
+                (
+                    "RIGHTPADDING",
+                    (0, 0),
+                    (-1, -1),
+                    3
+                ),
+                (
+                    "TOPPADDING",
+                    (0, 0),
+                    (-1, -1),
+                    3
+                ),
+                (
+                    "BOTTOMPADDING",
+                    (0, 0),
+                    (-1, -1),
+                    3
+                )
+            ])
         )
 
-        content.append(
-            header_table
-        )
+        content.append(header_table)
 
         # =====================================================
-        # TITLE
+        # PAYSLIP TITLE
         # =====================================================
 
         content.append(
@@ -22527,7 +22466,7 @@ def applicant_payslip(payroll_id):
         content.append(
             Paragraph(
                 (
-                    f"Payroll Reference: "
+                    "Payroll Reference: "
                     f"<b>{payroll['application_number']}</b>"
                 ),
                 reference_style
@@ -22557,76 +22496,35 @@ def applicant_payslip(payroll_id):
 
         employee_data = [
             [
+                Paragraph("Employee Name", label_style),
+                Paragraph(fullname or "—", value_style),
+                Paragraph("Payroll Month", label_style),
                 Paragraph(
-                    "Employee Name",
-                    label_style
-                ),
-                Paragraph(
-                    fullname or "—",
-                    value_style
-                ),
-
-                Paragraph(
-                    "Payroll Month",
-                    label_style
-                ),
-                Paragraph(
-                    str(
-                        payroll["payroll_month"]
-                        or "—"
-                    ),
+                    str(payroll["payroll_month"] or "—"),
                     value_style
                 )
             ],
-
             [
+                Paragraph("Application No.", label_style),
                 Paragraph(
-                    "Application No.",
-                    label_style
-                ),
-                Paragraph(
-                    str(
-                        payroll["application_number"]
-                        or "—"
-                    ),
+                    str(payroll["application_number"] or "—"),
                     value_style
                 ),
-
+                Paragraph("Position", label_style),
                 Paragraph(
-                    "Position",
-                    label_style
-                ),
-                Paragraph(
-                    str(
-                        payroll["position_applied"]
-                        or "—"
-                    ),
+                    str(payroll["position_applied"] or "—"),
                     value_style
                 )
             ],
-
             [
+                Paragraph("Phone", label_style),
                 Paragraph(
-                    "Phone",
-                    label_style
-                ),
-                Paragraph(
-                    str(
-                        payroll["phone"]
-                        or "—"
-                    ),
+                    str(payroll["phone"] or "—"),
                     value_style
                 ),
-
+                Paragraph("Email", label_style),
                 Paragraph(
-                    "Email",
-                    label_style
-                ),
-                Paragraph(
-                    str(
-                        payroll["email"]
-                        or "—"
-                    ),
+                    str(payroll["email"] or "—"),
                     value_style
                 )
             ]
@@ -22643,71 +22541,60 @@ def applicant_payslip(payroll_id):
         )
 
         employee_table.setStyle(
-            TableStyle(
-                [
-                    (
-                        "BACKGROUND",
-                        (0, 0),
-                        (0, -1),
-                        colors.HexColor("#f3f4f6")
-                    ),
-
-                    (
-                        "BACKGROUND",
-                        (2, 0),
-                        (2, -1),
-                        colors.HexColor("#f3f4f6")
-                    ),
-
-                    (
-                        "GRID",
-                        (0, 0),
-                        (-1, -1),
-                        0.4,
-                        colors.HexColor("#d1d5db")
-                    ),
-
-                    (
-                        "VALIGN",
-                        (0, 0),
-                        (-1, -1),
-                        "MIDDLE"
-                    ),
-
-                    (
-                        "TOPPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        7
-                    ),
-
-                    (
-                        "BOTTOMPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        7
-                    ),
-
-                    (
-                        "LEFTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        7
-                    ),
-
-                    (
-                        "RIGHTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        7
-                    )
-                ]
-            )
+            TableStyle([
+                (
+                    "BACKGROUND",
+                    (0, 0),
+                    (0, -1),
+                    colors.HexColor("#f3f4f6")
+                ),
+                (
+                    "BACKGROUND",
+                    (2, 0),
+                    (2, -1),
+                    colors.HexColor("#f3f4f6")
+                ),
+                (
+                    "GRID",
+                    (0, 0),
+                    (-1, -1),
+                    0.4,
+                    colors.HexColor("#d1d5db")
+                ),
+                (
+                    "VALIGN",
+                    (0, 0),
+                    (-1, -1),
+                    "MIDDLE"
+                ),
+                (
+                    "TOPPADDING",
+                    (0, 0),
+                    (-1, -1),
+                    7
+                ),
+                (
+                    "BOTTOMPADDING",
+                    (0, 0),
+                    (-1, -1),
+                    7
+                ),
+                (
+                    "LEFTPADDING",
+                    (0, 0),
+                    (-1, -1),
+                    7
+                ),
+                (
+                    "RIGHTPADDING",
+                    (0, 0),
+                    (-1, -1),
+                    7
+                )
+            ])
         )
 
-        content.append(
-            employee_table
-        )
+        content.append(employee_table)
 
         # =====================================================
         # SALARY BREAKDOWN
@@ -22746,7 +22633,6 @@ def applicant_payslip(payroll_id):
                     "<b>Description</b>",
                     normal_style
                 ),
-
                 Paragraph(
                     "<b>Amount (NGN)</b>",
                     ParagraphStyle(
@@ -22757,61 +22643,36 @@ def applicant_payslip(payroll_id):
                     )
                 )
             ],
-
             [
-                Paragraph(
-                    "Basic Salary",
-                    normal_style
-                ),
-
+                Paragraph("Basic Salary", normal_style),
                 Paragraph(
                     f"NGN {basic_salary:,.2f}",
                     amount_style
                 )
             ],
-
             [
-                Paragraph(
-                    "Allowance",
-                    normal_style
-                ),
-
+                Paragraph("Allowance", normal_style),
                 Paragraph(
                     f"NGN {allowance:,.2f}",
                     amount_style
                 )
             ],
-
             [
-                Paragraph(
-                    "Bonus",
-                    normal_style
-                ),
-
+                Paragraph("Bonus", normal_style),
                 Paragraph(
                     f"NGN {bonus:,.2f}",
                     amount_style
                 )
             ],
-
             [
-                Paragraph(
-                    "Deduction",
-                    normal_style
-                ),
-
+                Paragraph("Deduction", normal_style),
                 Paragraph(
                     f"NGN {deduction:,.2f}",
                     amount_style
                 )
             ],
-
             [
-                Paragraph(
-                    "<b>NET SALARY</b>",
-                    normal_style
-                ),
-
+                Paragraph("<b>NET SALARY</b>", normal_style),
                 Paragraph(
                     f"<b>NGN {net_salary:,.2f}</b>",
                     net_style
@@ -22828,78 +22689,66 @@ def applicant_payslip(payroll_id):
         )
 
         salary_table.setStyle(
-            TableStyle(
-                [
-                    (
-                        "BACKGROUND",
-                        (0, 0),
-                        (-1, 0),
-                        colors.HexColor("#111827")
-                    ),
-
-                    (
-                        "TEXTCOLOR",
-                        (0, 0),
-                        (-1, 0),
-                        colors.white
-                    ),
-
-                    (
-                        "GRID",
-                        (0, 0),
-                        (-1, -1),
-                        0.4,
-                        colors.HexColor("#d1d5db")
-                    ),
-
-                    (
-                        "VALIGN",
-                        (0, 0),
-                        (-1, -1),
-                        "MIDDLE"
-                    ),
-
-                    (
-                        "BACKGROUND",
-                        (0, -1),
-                        (-1, -1),
-                        colors.HexColor("#f3f4f6")
-                    ),
-
-                    (
-                        "TOPPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        8
-                    ),
-
-                    (
-                        "BOTTOMPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        8
-                    ),
-
-                    (
-                        "LEFTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        8
-                    ),
-
-                    (
-                        "RIGHTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        8
-                    )
-                ]
-            )
+            TableStyle([
+                (
+                    "BACKGROUND",
+                    (0, 0),
+                    (-1, 0),
+                    colors.HexColor("#111827")
+                ),
+                (
+                    "TEXTCOLOR",
+                    (0, 0),
+                    (-1, 0),
+                    colors.white
+                ),
+                (
+                    "GRID",
+                    (0, 0),
+                    (-1, -1),
+                    0.4,
+                    colors.HexColor("#d1d5db")
+                ),
+                (
+                    "VALIGN",
+                    (0, 0),
+                    (-1, -1),
+                    "MIDDLE"
+                ),
+                (
+                    "BACKGROUND",
+                    (0, -1),
+                    (-1, -1),
+                    colors.HexColor("#f3f4f6")
+                ),
+                (
+                    "TOPPADDING",
+                    (0, 0),
+                    (-1, -1),
+                    8
+                ),
+                (
+                    "BOTTOMPADDING",
+                    (0, 0),
+                    (-1, -1),
+                    8
+                ),
+                (
+                    "LEFTPADDING",
+                    (0, 0),
+                    (-1, -1),
+                    8
+                ),
+                (
+                    "RIGHTPADDING",
+                    (0, 0),
+                    (-1, -1),
+                    8
+                )
+            ])
         )
 
-        content.append(
-            salary_table
-        )
+        content.append(salary_table)
 
         # =====================================================
         # PAYMENT INFORMATION
@@ -22913,45 +22762,27 @@ def applicant_payslip(payroll_id):
         )
 
         payment_status = str(
-            payroll["payment_status"]
-            or "Pending"
+            payroll["payment_status"] or "Pending"
         ).strip()
 
         if payroll["paid_at"]:
-
-            payment_date = payroll[
-                "paid_at"
-            ].strftime(
+            payment_date = payroll["paid_at"].strftime(
                 "%d %B %Y, %I:%M %p"
             )
-
         else:
-
             payment_date = "Not yet paid"
 
         payment_data = [
             [
-                Paragraph(
-                    "Payment Status",
-                    label_style
-                ),
-
+                Paragraph("Payment Status", label_style),
                 Paragraph(
                     f"<b>{payment_status}</b>",
                     value_style
                 )
             ],
-
             [
-                Paragraph(
-                    "Payment Date",
-                    label_style
-                ),
-
-                Paragraph(
-                    payment_date,
-                    value_style
-                )
+                Paragraph("Payment Date", label_style),
+                Paragraph(payment_date, value_style)
             ]
         ]
 
@@ -22964,167 +22795,134 @@ def applicant_payslip(payroll_id):
         )
 
         payment_table.setStyle(
-            TableStyle(
-                [
-                    (
-                        "BACKGROUND",
-                        (0, 0),
-                        (0, -1),
-                        colors.HexColor("#f3f4f6")
-                    ),
-
-                    (
-                        "GRID",
-                        (0, 0),
-                        (-1, -1),
-                        0.4,
-                        colors.HexColor("#d1d5db")
-                    ),
-
-                    (
-                        "VALIGN",
-                        (0, 0),
-                        (-1, -1),
-                        "MIDDLE"
-                    ),
-
-                    (
-                        "TOPPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        7
-                    ),
-
-                    (
-                        "BOTTOMPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        7
-                    ),
-
-                    (
-                        "LEFTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        7
-                    ),
-
-                    (
-                        "RIGHTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        7
-                    )
-                ]
-            )
-        )
-
-        content.append(
-            payment_table
-        )
-
-        # =====================================================
-        # DECLARATION / FOOTER
-        # =====================================================
-
-        content.append(
-            Spacer(
-                1,
-                15
-            )
-        )
-
-        notice_data = [
-            [
-                Paragraph(
-                    (
-                        "<b>IMPORTANT NOTICE</b><br/>"
-                        "This document is an official electronic "
-                        "payroll record generated by the "
-                        "AV KING VET DRUG VENTURE staff "
-                        "management system."
-                    ),
-                    ParagraphStyle(
-                        "Notice",
-                        parent=normal_style,
-                        fontSize=8,
-                        leading=11
-                    )
+            TableStyle([
+                (
+                    "BACKGROUND",
+                    (0, 0),
+                    (0, -1),
+                    colors.HexColor("#f3f4f6")
+                ),
+                (
+                    "GRID",
+                    (0, 0),
+                    (-1, -1),
+                    0.4,
+                    colors.HexColor("#d1d5db")
+                ),
+                (
+                    "VALIGN",
+                    (0, 0),
+                    (-1, -1),
+                    "MIDDLE"
+                ),
+                (
+                    "TOPPADDING",
+                    (0, 0),
+                    (-1, -1),
+                    7
+                ),
+                (
+                    "BOTTOMPADDING",
+                    (0, 0),
+                    (-1, -1),
+                    7
+                ),
+                (
+                    "LEFTPADDING",
+                    (0, 0),
+                    (-1, -1),
+                    7
+                ),
+                (
+                    "RIGHTPADDING",
+                    (0, 0),
+                    (-1, -1),
+                    7
                 )
-            ]
-        ]
+            ])
+        )
+
+        content.append(payment_table)
+
+        # =====================================================
+        # IMPORTANT NOTICE
+        # =====================================================
+
+        content.append(Spacer(1, 15))
+
+        notice_data = [[
+            Paragraph(
+                (
+                    "<b>IMPORTANT NOTICE</b><br/>"
+                    "This document is an official electronic "
+                    "payroll record generated by the "
+                    "AV KING VET DRUG VENTURE staff "
+                    "management system."
+                ),
+                ParagraphStyle(
+                    "Notice",
+                    parent=normal_style,
+                    fontSize=8,
+                    leading=11
+                )
+            )
+        ]]
 
         notice_table = Table(
             notice_data,
-            colWidths=[
-                178 * mm
-            ]
+            colWidths=[178 * mm]
         )
 
         notice_table.setStyle(
-            TableStyle(
-                [
-                    (
-                        "BACKGROUND",
-                        (0, 0),
-                        (-1, -1),
-                        colors.HexColor("#f8fafc")
-                    ),
-
-                    (
-                        "BOX",
-                        (0, 0),
-                        (-1, -1),
-                        0.5,
-                        colors.HexColor("#cbd5e1")
-                    ),
-
-                    (
-                        "LEFTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        10
-                    ),
-
-                    (
-                        "RIGHTPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        10
-                    ),
-
-                    (
-                        "TOPPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        8
-                    ),
-
-                    (
-                        "BOTTOMPADDING",
-                        (0, 0),
-                        (-1, -1),
-                        8
-                    )
-                ]
-            )
+            TableStyle([
+                (
+                    "BACKGROUND",
+                    (0, 0),
+                    (-1, -1),
+                    colors.HexColor("#f8fafc")
+                ),
+                (
+                    "BOX",
+                    (0, 0),
+                    (-1, -1),
+                    0.5,
+                    colors.HexColor("#cbd5e1")
+                ),
+                (
+                    "LEFTPADDING",
+                    (0, 0),
+                    (-1, -1),
+                    10
+                ),
+                (
+                    "RIGHTPADDING",
+                    (0, 0),
+                    (-1, -1),
+                    10
+                ),
+                (
+                    "TOPPADDING",
+                    (0, 0),
+                    (-1, -1),
+                    8
+                ),
+                (
+                    "BOTTOMPADDING",
+                    (0, 0),
+                    (-1, -1),
+                    8
+                )
+            ])
         )
 
-        content.append(
-            notice_table
-        )
+        content.append(notice_table)
 
-        content.append(
-            Spacer(
-                1,
-                14
-            )
-        )
+        content.append(Spacer(1, 14))
 
         content.append(
             Paragraph(
                 (
-                    f"{company_name} • "
+                    f"{company_name} - "
                     "Official Payroll Document"
                 ),
                 ParagraphStyle(
@@ -23139,35 +22937,131 @@ def applicant_payslip(payroll_id):
         )
 
         # =====================================================
-        # BUILD PDF
+        # PAID STATUS CHECK
+        # =====================================================
+
+        payment_status_for_stamp = str(
+            payroll["payment_status"] or ""
+        ).strip().lower()
+
+        # =====================================================
+        # PAGE WATERMARK AND FOOTER
+        # =====================================================
+
+        def draw_payslip_page(canvas, document):
+
+            canvas.saveState()
+
+            page_width, page_height = A4
+
+            # ---------------------------------------------
+            # CENTRE PAID WATERMARK
+            # ---------------------------------------------
+
+            if payment_status_for_stamp == "paid":
+
+                canvas.saveState()
+
+                canvas.translate(
+                    page_width / 2,
+                    page_height / 2
+                )
+
+                canvas.rotate(35)
+
+                canvas.setFont(
+                    "Helvetica-Bold",
+                    76
+                )
+
+                canvas.setFillColor(
+                    colors.HexColor("#16a34a")
+                )
+
+                try:
+                    canvas.setFillAlpha(0.14)
+                except Exception:
+                    pass
+
+                canvas.drawCentredString(
+                    0,
+                    0,
+                    "PAID"
+                )
+
+                canvas.restoreState()
+
+            # ---------------------------------------------
+            # PAGE FOOTER LINE
+            # ---------------------------------------------
+
+            canvas.setStrokeColor(
+                colors.HexColor("#d1d5db")
+            )
+
+            canvas.setLineWidth(0.5)
+
+            canvas.line(
+                18 * mm,
+                15 * mm,
+                page_width - 18 * mm,
+                15 * mm
+            )
+
+            # ---------------------------------------------
+            # FOOTER COMPANY NAME
+            # ---------------------------------------------
+
+            canvas.setFont(
+                "Helvetica",
+                7
+            )
+
+            canvas.setFillColor(
+                colors.HexColor("#64748b")
+            )
+
+            canvas.drawString(
+                18 * mm,
+                10 * mm,
+                f"{company_name} | Official Payroll Record"
+            )
+
+            # ---------------------------------------------
+            # PAGE NUMBER
+            # ---------------------------------------------
+
+            canvas.drawRightString(
+                page_width - 18 * mm,
+                10 * mm,
+                f"Page {document.page}"
+            )
+
+            canvas.restoreState()
+
+        # =====================================================
+        # BUILD PDF WITH WATERMARK ON EVERY PAGE
         # =====================================================
 
         doc.build(
-            content
+            content,
+            onFirstPage=draw_payslip_page,
+            onLaterPages=draw_payslip_page
         )
 
         # =====================================================
-        # SEND PDF
+        # DOWNLOAD FILE
         # =====================================================
 
         safe_application_number = str(
             payroll["application_number"]
             or payroll["id"]
-        ).replace(
-            "/",
-            "-"
-        )
+        ).replace("/", "-")
 
         safe_month = str(
             payroll["payroll_month"]
             or "Payroll"
-        ).replace(
-            "/",
-            "-"
-        ).replace(
-            " ",
-            "-"
-        )
+        ).replace("/", "-").replace(" ", "-")
 
         return send_file(
             pdf_path,
@@ -23210,13 +23104,12 @@ def applicant_payslip(payroll_id):
             if file_path:
 
                 try:
-
                     if os.path.exists(file_path):
                         os.remove(file_path)
 
                 except Exception:
-
                     pass
+
 @app.route(
     "/admin/payroll/delete/<int:payroll_id>",
     methods=["POST"]
