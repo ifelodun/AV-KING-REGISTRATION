@@ -21938,11 +21938,22 @@ def applicant_payslip(payroll_id):
                     p.allowance,
                     p.bonus,
                     p.deduction,
+                    p.other_deduction,
+                    p.other_deduction_reason,
                     p.net_salary,
                     p.payment_status,
                     p.paid_at,
                     p.created_at,
-
+                
+                    COALESCE(
+                        (
+                            SELECT SUM(ld.deduction_amount)
+                            FROM late_deductions ld
+                            WHERE ld.payroll_id = p.id
+                        ),
+                        0
+                    ) AS attendance_deduction,
+                
                     a.application_number,
                     a.first_name,
                     a.middle_name,
@@ -21954,15 +21965,15 @@ def applicant_payslip(payroll_id):
                     a.status AS application_status,
                     a.passport_url,
                     a.passport_filename
-
+                
                 FROM payroll p
-
+                
                 INNER JOIN applications a
                     ON a.id = p.application_id
-
+                
                 WHERE p.id = %s
                   AND p.application_id = %s
-
+                
                 LIMIT 1
                 """,
                 (
@@ -22650,32 +22661,105 @@ def applicant_payslip(payroll_id):
             )
         )
 
-        basic_salary = float(
-            payroll["basic_salary"] or 0
+        # =====================================================
+        # SALARY BREAKDOWN
+        # =====================================================
+        
+        from decimal import Decimal
+        
+        basic_salary = Decimal(
+            str(payroll["basic_salary"] or 0)
         )
-
-        allowance = float(
-            payroll["allowance"] or 0
+        
+        allowance = Decimal(
+            str(payroll["allowance"] or 0)
         )
-
-        bonus = float(
-            payroll["bonus"] or 0
+        
+        bonus = Decimal(
+            str(payroll["bonus"] or 0)
         )
-
-        deduction = float(
-            payroll["deduction"] or 0
+        
+        total_deduction = Decimal(
+            str(payroll["deduction"] or 0)
         )
-
-        net_salary = float(
-            payroll["net_salary"] or 0
+        
+        stored_other_deduction = Decimal(
+            str(payroll["other_deduction"] or 0)
         )
-
+        
+        linked_attendance_deduction = Decimal(
+            str(payroll["attendance_deduction"] or 0)
+        )
+        
+        net_salary = Decimal(
+            str(payroll["net_salary"] or 0)
+        )
+        
+        other_deduction_reason = (
+            payroll.get("other_deduction_reason") or ""
+        ).strip()
+        
+        # =====================================================
+        # SEPARATE ATTENDANCE AND OTHER DEDUCTIONS
+        # =====================================================
+        
+        if linked_attendance_deduction > 0:
+        
+            attendance_deduction = min(
+                linked_attendance_deduction,
+                total_deduction
+            )
+        
+            other_deduction = max(
+                Decimal("0"),
+                total_deduction - attendance_deduction
+            )
+        
+        else:
+        
+            # Fallback for older payroll records that may not
+            # have attendance deductions linked to their payroll ID.
+        
+            other_deduction = min(
+                stored_other_deduction,
+                total_deduction
+            )
+        
+            attendance_deduction = max(
+                Decimal("0"),
+                total_deduction - other_deduction
+            )
+        
+        # Use the stored total deduction as the authoritative amount.
+        gross_earnings = (
+            basic_salary + allowance + bonus
+        )
+        
+        # =====================================================
+        # OTHER DEDUCTION DESCRIPTION
+        # =====================================================
+        
+        other_deduction_label = "Other Deduction"
+        
+        if other_deduction_reason:
+        
+            other_deduction_label = (
+                "Other Deduction<br/>"
+                f'<font size="7">Reason: {escape(other_deduction_reason)}</font>'
+            )
+        
+        # =====================================================
+        # SALARY TABLE
+        # =====================================================
+        
         salary_data = [
+        
             [
                 Paragraph(
                     "<b>Description</b>",
                     normal_style
                 ),
+        
                 Paragraph(
                     "<b>Amount (NGN)</b>",
                     ParagraphStyle(
@@ -22686,43 +22770,92 @@ def applicant_payslip(payroll_id):
                     )
                 )
             ],
+        
             [
                 Paragraph("Basic Salary", normal_style),
+        
                 Paragraph(
                     f"NGN {basic_salary:,.2f}",
                     amount_style
                 )
             ],
+        
             [
                 Paragraph("Allowance", normal_style),
+        
                 Paragraph(
                     f"NGN {allowance:,.2f}",
                     amount_style
                 )
             ],
+        
             [
                 Paragraph("Bonus", normal_style),
+        
                 Paragraph(
                     f"NGN {bonus:,.2f}",
                     amount_style
                 )
             ],
+        
             [
-                Paragraph("Deduction", normal_style),
+                Paragraph("<b>GROSS EARNINGS</b>", normal_style),
+        
                 Paragraph(
-                    f"NGN {deduction:,.2f}",
+                    f"<b>NGN {gross_earnings:,.2f}</b>",
                     amount_style
                 )
             ],
+        
             [
-                Paragraph("<b>NET SALARY</b>", normal_style),
+                Paragraph(
+                    "Attendance / Lateness Deduction",
+                    normal_style
+                ),
+        
+                Paragraph(
+                    f"NGN {attendance_deduction:,.2f}",
+                    amount_style
+                )
+            ],
+        
+            [
+                Paragraph(
+                    other_deduction_label,
+                    normal_style
+                ),
+        
+                Paragraph(
+                    f"NGN {other_deduction:,.2f}",
+                    amount_style
+                )
+            ],
+        
+            [
+                Paragraph(
+                    "<b>TOTAL DEDUCTIONS</b>",
+                    normal_style
+                ),
+        
+                Paragraph(
+                    f"<b>NGN {total_deduction:,.2f}</b>",
+                    amount_style
+                )
+            ],
+        
+            [
+                Paragraph(
+                    "<b>NET SALARY</b>",
+                    normal_style
+                ),
+        
                 Paragraph(
                     f"<b>NGN {net_salary:,.2f}</b>",
                     net_style
                 )
             ]
+        
         ]
-
         salary_table = Table(
             salary_data,
             colWidths=[
