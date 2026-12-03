@@ -1,21 +1,13 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
-
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <meta
-        name="viewport"
-        content="width=device-width, initial-scale=1.0"
-    >
-
-    <title>
-        Payslip - {{ payroll.first_name }}
-        {{ payroll.last_name }}
-    </title>
+    <title>Payslip - {{ payroll.first_name }} {{ payroll.last_name }}</title>
 
     <style>
-
         * {
             box-sizing: border-box;
         }
@@ -29,12 +21,40 @@
         }
 
         .payslip {
+            position: relative;
+            overflow: hidden;
             max-width: 850px;
             margin: auto;
-            background: #ffffff;
+            background: #fff;
             padding: 40px;
             border-radius: 12px;
             box-shadow: 0 5px 25px rgba(0,0,0,.08);
+        }
+
+        .watermark {
+            position: absolute;
+            top: 42%;
+            left: 50%;
+            transform: translate(-50%, -50%) rotate(-35deg);
+            font-size: 85px;
+            font-weight: 900;
+            opacity: .13;
+            pointer-events: none;
+            z-index: 0;
+            white-space: nowrap;
+        }
+
+        .watermark.paid {
+            color: #16a34a;
+        }
+
+        .watermark.pending {
+            color: #dc2626;
+        }
+
+        .content {
+            position: relative;
+            z-index: 1;
         }
 
         .header {
@@ -83,25 +103,35 @@
             margin-top: 20px;
         }
 
-        th,
-        td {
+        th, td {
             padding: 13px;
             border-bottom: 1px solid #ddd;
             text-align: left;
         }
 
         th {
-            background: #f5f5f5;
+            background: #f1f5f9;
         }
 
         .amount {
             text-align: right;
         }
 
+        .deduction-heading {
+            background: #fff7ed;
+            font-weight: bold;
+        }
+
+        .total-row {
+            font-weight: bold;
+            background: #f5f5f5;
+        }
+
         .net-salary {
             margin-top: 20px;
             padding: 18px;
-            background: #f5f5f5;
+            background: #ecfdf5;
+            border: 1px solid #bbf7d0;
             display: flex;
             justify-content: space-between;
             font-size: 20px;
@@ -114,8 +144,67 @@
             font-weight: bold;
         }
 
+        .status-label {
+            display: inline-block;
+            padding: 8px 22px;
+            border-radius: 5px;
+            color: white;
+        }
+
+        .status-paid {
+            background: #16a34a;
+        }
+
+        .status-pending {
+            background: #dc2626;
+        }
+
+        .remarks {
+            margin-top: 35px;
+        }
+
+        .remarks h3 {
+            border-bottom: 1px solid #ccc;
+            padding-bottom: 8px;
+        }
+
+        .remarks textarea {
+            width: 100%;
+            min-height: 100px;
+            padding: 12px;
+            border: 1px solid #bbb;
+            border-radius: 5px;
+            font-family: Arial, sans-serif;
+            font-size: 14px;
+            resize: vertical;
+        }
+
+        .signatures {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 50px;
+            margin-top: 65px;
+        }
+
+        .signature-box {
+            text-align: center;
+        }
+
+        .signature-line {
+            border-top: 1px solid #222;
+            padding-top: 10px;
+            margin-top: 45px;
+            font-weight: bold;
+        }
+
+        .signature-date {
+            margin-top: 12px;
+            font-size: 12px;
+            color: #555;
+        }
+
         .actions {
-            margin-top: 30px;
+            margin-top: 35px;
             text-align: center;
         }
 
@@ -141,7 +230,6 @@
         }
 
         @media print {
-
             body {
                 background: white;
                 padding: 0;
@@ -151,197 +239,278 @@
                 box-shadow: none;
                 max-width: 100%;
                 padding: 20px;
+                border-radius: 0;
             }
 
             .actions {
                 display: none;
             }
 
+            .remarks textarea {
+                border: 1px solid #999;
+                resize: none;
+            }
+
+            .watermark {
+                position: fixed;
+            }
+
+            @page {
+                size: A4;
+                margin: 12mm;
+            }
         }
 
-    </style>
+        @media (max-width: 600px) {
+            body {
+                padding: 10px;
+            }
 
+            .payslip {
+                padding: 20px;
+            }
+
+            .employee-info,
+            .signatures {
+                grid-template-columns: 1fr;
+            }
+
+            .watermark {
+                font-size: 55px;
+            }
+        }
+    </style>
 </head>
 
 <body>
 
+{% set payment_status = (payroll.payment_status or 'Pending')|lower %}
+{% set total_deduction = payroll.deduction|default(0, true)|float %}
+{% set other_deduction = payroll.other_deduction|default(0, true)|float %}
+{% set attendance_deduction = total_deduction - other_deduction %}
+
+{% if attendance_deduction < 0 %}
+    {% set attendance_deduction = 0 %}
+{% endif %}
+
+{% if other_deduction > total_deduction %}
+    {% set other_deduction = total_deduction %}
+{% endif %}
+
+{% set gross_salary =
+    (payroll.basic_salary|default(0, true)|float)
+    + (payroll.allowance|default(0, true)|float)
+    + (payroll.bonus|default(0, true)|float)
+%}
+
 <div class="payslip">
 
-    <div class="header">
+    {% if payment_status == "paid" %}
+        <div class="watermark paid">PAID</div>
+    {% else %}
+        <div class="watermark pending">PENDING</div>
+    {% endif %}
 
-        <h1>
-            {{ company_name or "AV KING VET DRUG VENTURE" }}
-        </h1>
+    <div class="content">
 
-        <p>Employee Payslip</p>
+        <div class="header">
+            <h1>{{ company_name or "AV KING VET DRUG VENTURE" }}</h1>
+            <p>EMPLOYEE PAYSLIP</p>
+            <p>
+                Payroll Month:
+                <strong>{{ payroll.payroll_month }}</strong>
+            </p>
+        </div>
 
-        <p>
-            Payroll Month:
-            <strong>
-                {{ payroll.payroll_month }}
-            </strong>
-        </p>
+        <div class="employee-info">
 
-    </div>
+            <div class="info-item">
+                <span class="label">Employee Name</span>
+                <span class="value">
+                    {{ payroll.first_name }}
+                    {% if payroll.middle_name %}
+                        {{ payroll.middle_name }}
+                    {% endif %}
+                    {{ payroll.last_name }}
+                </span>
+            </div>
 
+            <div class="info-item">
+                <span class="label">Application Number</span>
+                <span class="value">
+                    {{ payroll.application_number }}
+                </span>
+            </div>
 
-    <div class="employee-info">
+            <div class="info-item">
+                <span class="label">Position</span>
+                <span class="value">
+                    {{ payroll.position_applied }}
+                </span>
+            </div>
 
-        <div class="info-item">
-
-            <span class="label">
-                Employee Name
-            </span>
-
-            <span class="value">
-
-                {{ payroll.first_name }}
-
-                {% if payroll.middle_name %}
-                    {{ payroll.middle_name }}
-                {% endif %}
-
-                {{ payroll.last_name }}
-
-            </span>
+            <div class="info-item">
+                <span class="label">Phone</span>
+                <span class="value">
+                    {{ payroll.phone or "N/A" }}
+                </span>
+            </div>
 
         </div>
 
+        <h3>Salary Breakdown</h3>
 
-        <div class="info-item">
+        <table>
+            <thead>
+                <tr>
+                    <th>Description</th>
+                    <th class="amount">Amount (NGN)</th>
+                </tr>
+            </thead>
 
-            <span class="label">
-                Application Number
+            <tbody>
+
+                <tr>
+                    <td>Basic Salary</td>
+                    <td class="amount">
+                        ₦{{ "{:,.2f}".format(payroll.basic_salary or 0) }}
+                    </td>
+                </tr>
+
+                <tr>
+                    <td>Allowance</td>
+                    <td class="amount">
+                        ₦{{ "{:,.2f}".format(payroll.allowance or 0) }}
+                    </td>
+                </tr>
+
+                <tr>
+                    <td>Bonus</td>
+                    <td class="amount">
+                        ₦{{ "{:,.2f}".format(payroll.bonus or 0) }}
+                    </td>
+                </tr>
+
+                <tr class="total-row">
+                    <td>GROSS EARNINGS</td>
+                    <td class="amount">
+                        ₦{{ "{:,.2f}".format(gross_salary) }}
+                    </td>
+                </tr>
+
+                <tr class="deduction-heading">
+                    <td colspan="2">DEDUCTION BREAKDOWN</td>
+                </tr>
+
+                <tr>
+                    <td>Attendance / Lateness Deduction</td>
+                    <td class="amount">
+                        ₦{{ "{:,.2f}".format(attendance_deduction) }}
+                    </td>
+                </tr>
+
+                <tr>
+                    <td>
+                        Other / Manual Deduction
+
+                        {% if payroll.other_deduction_reason %}
+                            <br>
+                            <small>
+                                Reason:
+                                {{ payroll.other_deduction_reason }}
+                            </small>
+                        {% endif %}
+                    </td>
+
+                    <td class="amount">
+                        ₦{{ "{:,.2f}".format(other_deduction) }}
+                    </td>
+                </tr>
+
+                <tr class="total-row">
+                    <td>TOTAL DEDUCTIONS</td>
+                    <td class="amount">
+                        ₦{{ "{:,.2f}".format(total_deduction) }}
+                    </td>
+                </tr>
+
+            </tbody>
+        </table>
+
+        <div class="net-salary">
+            <span>NET SALARY</span>
+            <span>
+                ₦{{ "{:,.2f}".format(payroll.net_salary or 0) }}
             </span>
+        </div>
 
-            <span class="value">
-                {{ payroll.application_number }}
-            </span>
+        <div class="status">
+            Payment Status:
+
+            {% if payment_status == "paid" %}
+                <span class="status-label status-paid">PAID</span>
+            {% else %}
+                <span class="status-label status-pending">PENDING</span>
+            {% endif %}
+
+            {% if payroll.paid_at %}
+                <br><br>
+                <small>Payment Date: {{ payroll.paid_at }}</small>
+            {% endif %}
+        </div>
+
+        <div class="remarks">
+            <h3>Manager's Remarks</h3>
+
+            <textarea
+                name="manager_remarks"
+                placeholder="Enter any comments or remarks about this salary payment..."
+            ></textarea>
+        </div>
+
+        <div class="signatures">
+
+            <div class="signature-box">
+                <div class="signature-line">
+                    Applicant's Signature
+                </div>
+
+                <div class="signature-date">
+                    Date: __________________
+                </div>
+            </div>
+
+            <div class="signature-box">
+                <div class="signature-line">
+                    Manager's Signature
+                </div>
+
+                <div class="signature-date">
+                    Date: __________________
+                </div>
+            </div>
 
         </div>
 
+        <div class="actions">
 
-        <div class="info-item">
+            <button
+                class="btn print"
+                onclick="window.print()"
+            >
+                Print Payslip
+            </button>
 
-            <span class="label">
-                Position
-            </span>
-
-            <span class="value">
-                {{ payroll.position_applied }}
-            </span>
-
-        </div>
-
-
-        <div class="info-item">
-
-            <span class="label">
-                Phone
-            </span>
-
-            <span class="value">
-                {{ payroll.phone or "N/A" }}
-            </span>
+            <a
+                href="{{ url_for('admin_payroll') }}"
+                class="btn back"
+            >
+                Back to Payroll
+            </a>
 
         </div>
 
     </div>
-
-
-    <table>
-
-        <thead>
-
-            <tr>
-                <th>Description</th>
-                <th class="amount">Amount</th>
-            </tr>
-
-        </thead>
-
-        <tbody>
-
-            <tr>
-                <td>Basic Salary</td>
-                <td class="amount">
-                    ₦{{ "{:,.2f}".format(payroll.basic_salary or 0) }}
-                </td>
-            </tr>
-
-            <tr>
-                <td>Allowance</td>
-                <td class="amount">
-                    ₦{{ "{:,.2f}".format(payroll.allowance or 0) }}
-                </td>
-            </tr>
-
-            <tr>
-                <td>Bonus</td>
-                <td class="amount">
-                    ₦{{ "{:,.2f}".format(payroll.bonus or 0) }}
-                </td>
-            </tr>
-
-            <tr>
-                <td>Deduction</td>
-                <td class="amount">
-                    ₦{{ "{:,.2f}".format(payroll.deduction or 0) }}
-                </td>
-            </tr>
-
-        </tbody>
-
-    </table>
-
-
-    <div class="net-salary">
-
-        <span>
-            NET SALARY
-        </span>
-
-        <span>
-            ₦{{ "{:,.2f}".format(payroll.net_salary or 0) }}
-        </span>
-
-    </div>
-
-
-    <div class="status">
-
-        Payment Status:
-        {{ payroll.payment_status }}
-
-        {% if payroll.paid_at %}
-            <br>
-            <small>
-                Paid:
-                {{ payroll.paid_at }}
-            </small>
-        {% endif %}
-
-    </div>
-
-
-    <div class="actions">
-
-        <button
-            class="btn print"
-            onclick="window.print()"
-        >
-            Print Payslip
-        </button>
-
-        <a
-            href="{{ url_for('admin_payroll') }}"
-            class="btn back"
-        >
-            Back to Payroll
-        </a>
-
-    </div>
-
 </div>
 
 </body>
