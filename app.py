@@ -20656,12 +20656,17 @@ def create_payroll():
 # ============================================================
 # EDIT PAYROLL
 # ============================================================
+
 @app.route(
     "/admin/payroll/<int:payroll_id>/edit",
     methods=["GET", "POST"]
 )
 @require_admin
 def edit_payroll(payroll_id):
+
+    import os
+    from decimal import Decimal
+    from datetime import datetime, time, timedelta
 
     conn = None
     payroll = None
@@ -20683,11 +20688,12 @@ def edit_payroll(payroll_id):
                     p.payroll_month,
                     p.attendance_period_start,
                     p.attendance_period_end,
-                    p.other_deduction_reason,
                     p.basic_salary,
                     p.allowance,
                     p.bonus,
                     p.deduction,
+                    p.other_deduction,
+                    p.other_deduction_reason,
                     p.net_salary,
                     p.payment_status,
                     p.paid_at,
@@ -20720,7 +20726,6 @@ def edit_payroll(payroll_id):
             # =================================================
 
             if not payroll:
-
                 flash(
                     "Payroll record not found.",
                     "error"
@@ -20739,7 +20744,6 @@ def edit_payroll(payroll_id):
             ).strip().lower()
 
             if application_status != "approved":
-
                 flash(
                     "Payroll can only be edited for approved applicants.",
                     "error"
@@ -20767,9 +20771,18 @@ def edit_payroll(payroll_id):
                     ).strip()
 
                     if not payroll_month:
-
                         raise ValueError(
                             "Please select a payroll month."
+                        )
+
+                    try:
+                        datetime.strptime(
+                            payroll_month,
+                            "%Y-%m"
+                        )
+                    except ValueError:
+                        raise ValueError(
+                            "Please select a valid payroll month."
                         )
 
                     # =========================================
@@ -20797,12 +20810,21 @@ def edit_payroll(payroll_id):
                         )
                     )
 
-                    deduction = payroll_decimal(
+                    # =========================================
+                    # OTHER MANUAL DEDUCTION
+                    # =========================================
+
+                    other_deduction = payroll_decimal(
                         request.form.get(
-                            "deduction",
+                            "other_deduction",
                             "0"
                         )
                     )
+
+                    other_deduction_reason = request.form.get(
+                        "other_deduction_reason",
+                        ""
+                    ).strip()
 
                     # =========================================
                     # PREVENT NEGATIVE VALUES
@@ -20823,32 +20845,31 @@ def edit_payroll(payroll_id):
                             "Bonus cannot be negative."
                         )
 
-                    if deduction < 0:
+                    if other_deduction < 0:
                         raise ValueError(
-                            "Deduction cannot be negative."
+                            "Other deduction cannot be negative."
                         )
 
-                    # =========================================
-                    # CALCULATE NET SALARY
-                    # =========================================
-
-                    # =========================================
-                    # PRESERVE AUTOMATIC LATE DEDUCTIONS
-                    # =========================================
+                    if (
+                        other_deduction > 0
+                        and not other_deduction_reason
+                    ):
+                        raise ValueError(
+                            "Please provide a reason for the other deduction."
+                        )
 
                     # =========================================
                     # ATTENDANCE DATE RANGE
                     # =========================================
 
-                    from decimal import Decimal
-                    from datetime import datetime
-
                     start_raw = request.form.get(
-                        "attendance_period_start", ""
+                        "attendance_period_start",
+                        ""
                     ).strip()
 
                     end_raw = request.form.get(
-                        "attendance_period_end", ""
+                        "attendance_period_end",
+                        ""
                     ).strip()
 
                     if not start_raw or not end_raw:
@@ -20858,11 +20879,13 @@ def edit_payroll(payroll_id):
 
                     try:
                         attendance_period_start = datetime.strptime(
-                            start_raw, "%Y-%m-%d"
+                            start_raw,
+                            "%Y-%m-%d"
                         ).date()
 
                         attendance_period_end = datetime.strptime(
-                            end_raw, "%Y-%m-%d"
+                            end_raw,
+                            "%Y-%m-%d"
                         ).date()
 
                     except ValueError:
@@ -20876,298 +20899,139 @@ def edit_payroll(payroll_id):
                         )
 
                     # =========================================
-                    # CHECK WHETHER PAYROLL IS ALREADY PAID
+                    # CHECK PAYMENT STATUS
                     # =========================================
 
                     is_paid = (
-                        str(payroll["payment_status"] or "")
-                        .strip()
-                        .lower() == "paid"
+                        str(
+                            payroll["payment_status"] or ""
+                        ).strip().lower() == "paid"
                     )
-                    # =========================================
-                    # PROTECT ALREADY-PAID PAYROLL
-                    # =========================================
 
                     if is_paid:
                         raise ValueError(
                             "This payroll has already been paid. "
                             "Paid payroll records cannot be edited."
                         )
+
                     # =========================================
-                    # GET AUTOMATIC DEDUCTIONS ALREADY LINKED
-                    # TO THIS PAYROLL
+                    # OTHER DEDUCTION IS THE MANUAL DEDUCTION
+                    # =========================================
+
+                    manual_deduction = Decimal(
+                        str(other_deduction or 0)
+                    )
+
+                    # =========================================
+                    # RELEASE OLD DEDUCTIONS LINKED TO THIS
+                    # UNPAID PAYROLL
                     # =========================================
 
                     cur.execute(
                         """
-                        SELECT
-                            COALESCE(SUM(deduction_amount), 0) AS total
-                        FROM late_deductions
+                        DELETE FROM late_deductions
+                        WHERE application_id = %s
+                          AND attendance_date >= %s
+                          AND attendance_date <= %s
+                          AND payroll_id = %s
+                        """,
+                        (
+                            payroll["application_id"],
+                            attendance_period_start,
+                            attendance_period_end,
+                            payroll_id
+                        )
+                    )
+
+                    # Release any remaining linked deductions.
+                    # They can be recalculated and linked again.
+
+                    cur.execute(
+                        """
+                        UPDATE late_deductions
+                        SET payroll_id = NULL
                         WHERE payroll_id = %s
                         """,
                         (payroll_id,)
                     )
 
-                    linked_row = cur.fetchone()
-
-                    linked_auto = Decimal(
-                        str(linked_row["total"] or 0)
-                    )
-
-                    # The submitted deduction contains both manual
-                    # and automatic deductions. Recover the manual part.
-                    manual_deduction = (
-                        Decimal(str(deduction or 0)) - linked_auto
-                    )
-
-                    if manual_deduction < 0:
-                        manual_deduction = Decimal("0")
-
                     # =========================================
-                    # HANDLE PAID PAYROLL
+                    # LOAD WORKER'S AUTOMATIC DEDUCTION SETTINGS
                     # =========================================
 
-                    if is_paid:
+                    cur.execute(
+                        """
+                        SELECT
+                            work_resumption_time,
+                            work_grace_minutes,
+                            late_deduction_amount,
+                            late_deduction_enabled
+                        FROM applications
+                        WHERE id = %s
+                        LIMIT 1
+                        """,
+                        (payroll["application_id"],)
+                    )
 
-                        old_start = payroll["attendance_period_start"]
-                        old_end = payroll["attendance_period_end"]
+                    worker_settings = cur.fetchone()
 
-                        if isinstance(old_start, datetime):
-                            old_start = old_start.date()
-
-                        if isinstance(old_end, datetime):
-                            old_end = old_end.date()
-
-                        if (
-                            attendance_period_start != old_start
-                            or attendance_period_end != old_end
-                        ):
-                            raise ValueError(
-                                "The attendance period of an already-paid "
-                                "payroll cannot be changed."
-                            )
-
-                        automatic_total = linked_auto
-
-                    else:
-
-                        # =====================================
-                        # RELEASE OLD DEDUCTIONS LINKED TO THIS
-                        # UNPAID PAYROLL
-                        # =====================================
-
-                        # Remove this payroll's old deductions
-                        # within the newly selected attendance period.
-                        # They will be recalculated from attendance.
-
-                        cur.execute(
-                            """
-                            DELETE FROM late_deductions
-                            WHERE application_id = %s
-                              AND attendance_date >= %s
-                              AND attendance_date <= %s
-                              AND payroll_id = %s
-                            """,
-                            (
-                                payroll["application_id"],
-                                attendance_period_start,
-                                attendance_period_end,
-                                payroll_id
-                            )
+                    if not worker_settings:
+                        raise ValueError(
+                            "Unable to load the worker's attendance settings."
                         )
 
-                        cur.execute(
-                            """
-                            UPDATE late_deductions
-                            SET payroll_id = NULL
-                            WHERE payroll_id = %s
-                            """,
-                            (payroll_id,)
+                    automatic_enabled = bool(
+                        worker_settings["late_deduction_enabled"]
+                    )
+
+                    daily_deduction = Decimal(
+                        str(
+                            worker_settings["late_deduction_amount"] or 0
+                        )
+                    )
+
+                    if daily_deduction < 0:
+                        raise ValueError(
+                            "The worker's automatic deduction amount is invalid."
                         )
 
-                        # =============================================
-                        # LOAD WORKER'S AUTOMATIC DEDUCTION SETTINGS
-                        # =============================================
+                    # =========================================
+                    # RECOVER LATE ATTENDANCE IN SELECTED RANGE
+                    # =========================================
+
+                    if automatic_enabled and daily_deduction > 0:
+
+                        scheduled_time = normalize_db_time(
+                            worker_settings["work_resumption_time"],
+                            time(8, 0)
+                        )
+
+                        try:
+                            grace_minutes = int(
+                                worker_settings["work_grace_minutes"]
+                                if worker_settings["work_grace_minutes"] is not None
+                                else 15
+                            )
+                        except (TypeError, ValueError):
+                            grace_minutes = 15
+
+                        grace_minutes = max(
+                            0,
+                            min(grace_minutes, 240)
+                        )
 
                         cur.execute(
                             """
                             SELECT
-                                work_resumption_time,
-                                work_grace_minutes,
-                                late_deduction_amount,
-                                late_deduction_enabled
-                            FROM applications
-                            WHERE id = %s
-                            LIMIT 1
-                            """,
-                            (payroll["application_id"],)
-                        )
-
-                        worker_settings = cur.fetchone()
-
-                        if not worker_settings:
-                            raise ValueError(
-                                "Unable to load the worker's attendance settings."
-                            )
-
-                        automatic_enabled = bool(
-                            worker_settings["late_deduction_enabled"]
-                        )
-
-                        daily_deduction = Decimal(
-                            str(
-                                worker_settings["late_deduction_amount"] or 0
-                            )
-                        )
-
-                        # =============================================
-                        # RECOVER LATE ATTENDANCE IN SELECTED DATE RANGE
-                        # =============================================
-
-                        if automatic_enabled and daily_deduction > 0:
-
-                            scheduled_time = normalize_db_time(
-                                worker_settings["work_resumption_time"],
-                                time(8, 0)
-                            )
-
-                            try:
-                                grace_minutes = int(
-                                    worker_settings["work_grace_minutes"]
-                                    if worker_settings["work_grace_minutes"] is not None
-                                    else 15
-                                )
-                            except (TypeError, ValueError):
-                                grace_minutes = 15
-
-                            grace_minutes = max(
-                                0,
-                                min(grace_minutes, 240)
-                            )
-
-                            cur.execute(
-                                """
-                                SELECT
-                                    attendance_date,
-                                    clock_in,
-                                    status
-                                FROM attendance
-                                WHERE worker_id = %s
-                                  AND attendance_date >= %s
-                                  AND attendance_date <= %s
-                                  AND clock_in IS NOT NULL
-                                ORDER BY attendance_date ASC
-                                """,
-                                (
-                                    payroll["application_id"],
-                                    attendance_period_start,
-                                    attendance_period_end
-                                )
-                            )
-
-                            attendance_rows = cur.fetchall()
-
-                            for attendance_row in attendance_rows:
-
-                                actual_clock_in = attendance_row["clock_in"]
-
-                                if isinstance(actual_clock_in, str):
-                                    try:
-                                        actual_clock_in = datetime.fromisoformat(
-                                            actual_clock_in
-                                        )
-                                    except ValueError:
-                                        continue
-
-                                if not isinstance(actual_clock_in, datetime):
-                                    continue
-
-                                attendance_date = attendance_row["attendance_date"]
-
-                                if isinstance(attendance_date, datetime):
-                                    attendance_date = attendance_date.date()
-
-                                allowed_datetime = (
-                                    datetime.combine(
-                                        attendance_date,
-                                        scheduled_time
-                                    )
-                                    + timedelta(minutes=grace_minutes)
-                                )
-
-                                is_late = (
-                                    actual_clock_in > allowed_datetime
-                                    or str(
-                                        attendance_row["status"] or ""
-                                    ).strip().lower() == "late"
-                                )
-
-                                if not is_late:
-                                    continue
-
-                                seconds_late = (
-                                    actual_clock_in - allowed_datetime
-                                ).total_seconds()
-
-                                minutes_late = max(
-                                    0,
-                                    int(seconds_late // 60)
-                                )
-
-                                cur.execute(
-                                    """
-                                    INSERT INTO late_deductions (
-                                        application_id,
-                                        attendance_date,
-                                        scheduled_time,
-                                        grace_minutes,
-                                        allowed_arrival_time,
-                                        actual_clock_in,
-                                        minutes_late,
-                                        deduction_amount
-                                    )
-                                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-
-                                    ON CONFLICT (
-                                        application_id,
-                                        attendance_date
-                                    )
-                                    DO UPDATE SET
-                                        scheduled_time = EXCLUDED.scheduled_time,
-                                        grace_minutes = EXCLUDED.grace_minutes,
-                                        allowed_arrival_time = EXCLUDED.allowed_arrival_time,
-                                        actual_clock_in = EXCLUDED.actual_clock_in,
-                                        minutes_late = EXCLUDED.minutes_late,
-                                        deduction_amount = EXCLUDED.deduction_amount
-
-                                    WHERE late_deductions.payroll_id IS NULL
-                                    """,
-                                    (
-                                        payroll["application_id"],
-                                        attendance_date,
-                                        scheduled_time,
-                                        grace_minutes,
-                                        allowed_datetime.time(),
-                                        actual_clock_in,
-                                        minutes_late,
-                                        daily_deduction
-                                    )
-                                )
-
-                        # =====================================
-                        # GET AUTOMATIC DEDUCTIONS FOR THE NEW
-                        # SELECTED ATTENDANCE DATE RANGE
-                        # =====================================
-
-                        cur.execute(
-                            """
-                            SELECT
-                                COALESCE(SUM(deduction_amount), 0) AS total
-                            FROM late_deductions
-                            WHERE application_id = %s
+                                attendance_date,
+                                clock_in,
+                                status
+                            FROM attendance
+                            WHERE worker_id = %s
                               AND attendance_date >= %s
                               AND attendance_date <= %s
-                              AND payroll_id IS NULL
+                              AND clock_in IS NOT NULL
+                            ORDER BY attendance_date ASC
                             """,
                             (
                                 payroll["application_id"],
@@ -21176,17 +21040,138 @@ def edit_payroll(payroll_id):
                             )
                         )
 
-                        automatic_row = cur.fetchone()
+                        attendance_rows = cur.fetchall()
 
-                        automatic_total = Decimal(
-                            str(automatic_row["total"] or 0)
+                        for attendance_row in attendance_rows:
+
+                            actual_clock_in = attendance_row["clock_in"]
+
+                            if isinstance(actual_clock_in, str):
+                                try:
+                                    actual_clock_in = datetime.fromisoformat(
+                                        actual_clock_in
+                                    )
+                                except ValueError:
+                                    continue
+
+                            if not isinstance(actual_clock_in, datetime):
+                                continue
+
+                            attendance_date = attendance_row[
+                                "attendance_date"
+                            ]
+
+                            if isinstance(attendance_date, datetime):
+                                attendance_date = attendance_date.date()
+
+                            allowed_datetime = (
+                                datetime.combine(
+                                    attendance_date,
+                                    scheduled_time
+                                )
+                                + timedelta(minutes=grace_minutes)
+                            )
+
+                            is_late = (
+                                actual_clock_in > allowed_datetime
+                                or str(
+                                    attendance_row["status"] or ""
+                                ).strip().lower() == "late"
+                            )
+
+                            if not is_late:
+                                continue
+
+                            seconds_late = (
+                                actual_clock_in - allowed_datetime
+                            ).total_seconds()
+
+                            minutes_late = max(
+                                0,
+                                int(seconds_late // 60)
+                            )
+
+                            cur.execute(
+                                """
+                                INSERT INTO late_deductions (
+                                    application_id,
+                                    attendance_date,
+                                    scheduled_time,
+                                    grace_minutes,
+                                    allowed_arrival_time,
+                                    actual_clock_in,
+                                    minutes_late,
+                                    deduction_amount
+                                )
+                                VALUES (
+                                    %s, %s, %s, %s,
+                                    %s, %s, %s, %s
+                                )
+
+                                ON CONFLICT (
+                                    application_id,
+                                    attendance_date
+                                )
+                                DO UPDATE SET
+                                    scheduled_time = EXCLUDED.scheduled_time,
+                                    grace_minutes = EXCLUDED.grace_minutes,
+                                    allowed_arrival_time = EXCLUDED.allowed_arrival_time,
+                                    actual_clock_in = EXCLUDED.actual_clock_in,
+                                    minutes_late = EXCLUDED.minutes_late,
+                                    deduction_amount = EXCLUDED.deduction_amount
+
+                                WHERE late_deductions.payroll_id IS NULL
+                                """,
+                                (
+                                    payroll["application_id"],
+                                    attendance_date,
+                                    scheduled_time,
+                                    grace_minutes,
+                                    allowed_datetime.time(),
+                                    actual_clock_in,
+                                    minutes_late,
+                                    daily_deduction
+                                )
+                            )
+
+                    # =========================================
+                    # GET AUTOMATIC DEDUCTIONS FOR SELECTED RANGE
+                    # =========================================
+
+                    cur.execute(
+                        """
+                        SELECT
+                            COALESCE(
+                                SUM(deduction_amount),
+                                0
+                            ) AS total
+                        FROM late_deductions
+                        WHERE application_id = %s
+                          AND attendance_date >= %s
+                          AND attendance_date <= %s
+                          AND payroll_id IS NULL
+                        """,
+                        (
+                            payroll["application_id"],
+                            attendance_period_start,
+                            attendance_period_end
                         )
+                    )
+
+                    automatic_row = cur.fetchone()
+
+                    automatic_total = Decimal(
+                        str(
+                            automatic_row["total"] or 0
+                        )
+                    )
 
                     # =========================================
-                    # COMBINE MANUAL AND AUTOMATIC DEDUCTIONS
+                    # COMBINE OTHER DEDUCTION AND AUTOMATIC
+                    # ATTENDANCE DEDUCTION
                     # =========================================
 
-                    deduction = (
+                    total_deduction = (
                         manual_deduction + automatic_total
                     )
 
@@ -21198,30 +21183,25 @@ def edit_payroll(payroll_id):
                         basic_salary,
                         allowance,
                         bonus,
-                        deduction
+                        total_deduction
                     )
 
                     if net_salary < 0:
                         raise ValueError(
-                            "Deduction cannot be greater than "
-                            "total earnings."
+                            "Total deductions cannot be greater than total earnings."
                         )
 
-                    
-
                     # =========================================
-                    # CHECK DUPLICATE MONTH
+                    # CHECK DUPLICATE PAYROLL MONTH
                     # =========================================
 
                     cur.execute(
                         """
                         SELECT id
                         FROM payroll
-
                         WHERE application_id = %s
                           AND payroll_month = %s
                           AND id != %s
-
                         LIMIT 1
                         """,
                         (
@@ -21234,7 +21214,6 @@ def edit_payroll(payroll_id):
                     duplicate = cur.fetchone()
 
                     if duplicate:
-
                         raise ValueError(
                             "Another payroll record already exists "
                             "for this applicant and month."
@@ -21256,6 +21235,7 @@ def edit_payroll(payroll_id):
                             bonus = %s,
                             deduction = %s,
                             other_deduction = %s,
+                            other_deduction_reason = %s,
                             net_salary = %s,
                             updated_at = CURRENT_TIMESTAMP
                         WHERE id = %s
@@ -21267,48 +21247,40 @@ def edit_payroll(payroll_id):
                             basic_salary,
                             allowance,
                             bonus,
-                            deduction,
+                            total_deduction,
                             manual_deduction,
+                            other_deduction_reason or None,
                             net_salary,
                             payroll_id
                         )
                     )
 
-                    # =========================================
-                    # VERIFY PAYROLL UPDATE
-                    # =========================================
-
                     if cur.rowcount != 1:
                         raise ValueError(
                             "Payroll record could not be updated."
                         )
-                    # =========================================
-                    # LINK PENDING AUTOMATIC DEDUCTIONS
-                    # =========================================
 
                     # =========================================
-                    # LINK AUTOMATIC DEDUCTIONS USING THE
-                    # SELECTED ATTENDANCE DATE RANGE
+                    # LINK AUTOMATIC DEDUCTIONS TO THIS PAYROLL
                     # =========================================
 
-                    if not is_paid:
-                        cur.execute(
-                            """
-                            UPDATE late_deductions
-                            SET payroll_id = %s
-                            WHERE application_id = %s
-                              AND attendance_date >= %s
-                              AND attendance_date <= %s
-                              AND payroll_id IS NULL
-                            """,
-                            (
-                                payroll_id,
-                                payroll["application_id"],
-                                attendance_period_start,
-                                attendance_period_end
-                            )
+                    cur.execute(
+                        """
+                        UPDATE late_deductions
+                        SET payroll_id = %s
+                        WHERE application_id = %s
+                          AND attendance_date >= %s
+                          AND attendance_date <= %s
+                          AND payroll_id IS NULL
+                        """,
+                        (
+                            payroll_id,
+                            payroll["application_id"],
+                            attendance_period_start,
+                            attendance_period_end
                         )
-                    
+                    )
+
                     # =========================================
                     # COMMIT
                     # =========================================
@@ -21333,45 +21305,50 @@ def edit_payroll(payroll_id):
                         "error"
                     )
 
-                    # -----------------------------------------
-                    # KEEP USER'S SUBMITTED VALUES
-                    # -----------------------------------------
+                    # =========================================
+                    # KEEP SUBMITTED VALUES AFTER VALIDATION ERROR
+                    # =========================================
 
                     payroll = dict(payroll)
 
-                    payroll["payroll_month"] = (
-                        request.form.get(
-                            "payroll_month",
-                            payroll["payroll_month"]
-                        )
+                    payroll["payroll_month"] = request.form.get(
+                        "payroll_month",
+                        payroll["payroll_month"]
                     )
 
-                    payroll["basic_salary"] = (
-                        request.form.get(
-                            "basic_salary",
-                            payroll["basic_salary"]
-                        )
+                    payroll["attendance_period_start"] = request.form.get(
+                        "attendance_period_start",
+                        payroll["attendance_period_start"]
                     )
 
-                    payroll["allowance"] = (
-                        request.form.get(
-                            "allowance",
-                            payroll["allowance"]
-                        )
+                    payroll["attendance_period_end"] = request.form.get(
+                        "attendance_period_end",
+                        payroll["attendance_period_end"]
                     )
 
-                    payroll["bonus"] = (
-                        request.form.get(
-                            "bonus",
-                            payroll["bonus"]
-                        )
+                    payroll["basic_salary"] = request.form.get(
+                        "basic_salary",
+                        payroll["basic_salary"]
                     )
 
-                    payroll["deduction"] = (
-                        request.form.get(
-                            "deduction",
-                            payroll["deduction"]
-                        )
+                    payroll["allowance"] = request.form.get(
+                        "allowance",
+                        payroll["allowance"]
+                    )
+
+                    payroll["bonus"] = request.form.get(
+                        "bonus",
+                        payroll["bonus"]
+                    )
+
+                    payroll["other_deduction"] = request.form.get(
+                        "other_deduction",
+                        payroll["other_deduction"]
+                    )
+
+                    payroll["other_deduction_reason"] = request.form.get(
+                        "other_deduction_reason",
+                        payroll["other_deduction_reason"]
                     )
 
                 except Exception:
@@ -21389,41 +21366,50 @@ def edit_payroll(payroll_id):
                         "error"
                     )
 
+                    # =========================================
+                    # KEEP SUBMITTED VALUES AFTER OTHER ERRORS
+                    # =========================================
+
                     payroll = dict(payroll)
 
-                    payroll["payroll_month"] = (
-                        request.form.get(
-                            "payroll_month",
-                            payroll["payroll_month"]
-                        )
+                    payroll["payroll_month"] = request.form.get(
+                        "payroll_month",
+                        payroll["payroll_month"]
                     )
 
-                    payroll["basic_salary"] = (
-                        request.form.get(
-                            "basic_salary",
-                            payroll["basic_salary"]
-                        )
+                    payroll["attendance_period_start"] = request.form.get(
+                        "attendance_period_start",
+                        payroll["attendance_period_start"]
                     )
 
-                    payroll["allowance"] = (
-                        request.form.get(
-                            "allowance",
-                            payroll["allowance"]
-                        )
+                    payroll["attendance_period_end"] = request.form.get(
+                        "attendance_period_end",
+                        payroll["attendance_period_end"]
                     )
 
-                    payroll["bonus"] = (
-                        request.form.get(
-                            "bonus",
-                            payroll["bonus"]
-                        )
+                    payroll["basic_salary"] = request.form.get(
+                        "basic_salary",
+                        payroll["basic_salary"]
                     )
 
-                    payroll["deduction"] = (
-                        request.form.get(
-                            "deduction",
-                            payroll["deduction"]
-                        )
+                    payroll["allowance"] = request.form.get(
+                        "allowance",
+                        payroll["allowance"]
+                    )
+
+                    payroll["bonus"] = request.form.get(
+                        "bonus",
+                        payroll["bonus"]
+                    )
+
+                    payroll["other_deduction"] = request.form.get(
+                        "other_deduction",
+                        payroll["other_deduction"]
+                    )
+
+                    payroll["other_deduction_reason"] = request.form.get(
+                        "other_deduction_reason",
+                        payroll["other_deduction_reason"]
                     )
 
     except Exception:
