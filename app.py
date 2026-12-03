@@ -23484,6 +23484,8 @@ def admin_print_payslip(payroll_id):
                     p.allowance,
                     p.bonus,
                     p.deduction,
+                    p.other_deduction,
+                    p.other_deduction_reason,
                     p.net_salary,
                     p.payment_status,
                     p.paid_at,
