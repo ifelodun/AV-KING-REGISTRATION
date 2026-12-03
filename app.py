@@ -23134,38 +23134,46 @@ def applicant_payslip(payroll_id):
             # CENTRE PAID WATERMARK
             # ---------------------------------------------
 
+            # ---------------------------------------------
+            # CENTRE PAID / PENDING WATERMARK
+            # ---------------------------------------------
+
             if payment_status_for_stamp == "paid":
+                stamp_text = "PAID"
+                stamp_color = colors.HexColor("#16a34a")
+            else:
+                stamp_text = "PENDING"
+                stamp_color = colors.HexColor("#dc2626")
 
-                canvas.saveState()
+            canvas.saveState()
 
-                canvas.translate(
-                    page_width / 2,
-                    page_height / 2
-                )
+            canvas.translate(
+                page_width / 2,
+                page_height / 2
+            )
 
-                canvas.rotate(35)
+            canvas.rotate(35)
 
-                canvas.setFont(
-                    "Helvetica-Bold",
-                    76
-                )
+            canvas.setFont(
+                "Helvetica-Bold",
+                76
+            )
 
-                canvas.setFillColor(
-                    colors.HexColor("#16a34a")
-                )
+            canvas.setFillColor(stamp_color)
 
-                try:
-                    canvas.setFillAlpha(0.14)
-                except Exception:
-                    pass
+            try:
+                canvas.setFillAlpha(0.14)
+            except Exception:
+                pass
 
-                canvas.drawCentredString(
-                    0,
-                    0,
-                    "PAID"
-                )
+            canvas.drawCentredString(
+                0,
+                0,
+                stamp_text
+            )
 
-                canvas.restoreState()
+            canvas.restoreState()
+
 
             # ---------------------------------------------
             # PAGE FOOTER LINE
