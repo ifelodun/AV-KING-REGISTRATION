@@ -15,7 +15,7 @@
         body {
             margin: 0;
             padding: 30px;
-            background: #f4f6f8;
+            background: #f1f5f9;
             font-family: Arial, Helvetica, sans-serif;
             color: #222;
         }
@@ -23,22 +23,22 @@
         .payslip {
             position: relative;
             overflow: hidden;
-            max-width: 850px;
+            max-width: 900px;
             margin: auto;
+            padding: 35px;
             background: #fff;
-            padding: 40px;
-            border-radius: 12px;
-            box-shadow: 0 5px 25px rgba(0,0,0,.08);
+            border: 1px solid #ddd;
+            border-radius: 10px;
         }
 
         .watermark {
             position: absolute;
-            top: 42%;
+            top: 45%;
             left: 50%;
             transform: translate(-50%, -50%) rotate(-35deg);
-            font-size: 85px;
+            font-size: 90px;
             font-weight: 900;
-            opacity: .13;
+            opacity: .12;
             pointer-events: none;
             z-index: 0;
             white-space: nowrap;
@@ -57,64 +57,135 @@
             z-index: 1;
         }
 
-        .header {
-            text-align: center;
-            border-bottom: 2px solid #222;
+        .company-header {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 20px;
             padding-bottom: 20px;
-            margin-bottom: 25px;
+            border-bottom: 3px solid #166534;
+            text-align: center;
         }
 
-        .header h1 {
+        .company-logo {
+            width: 90px;
+            height: 90px;
+            object-fit: contain;
+        }
+
+        .company-details h1 {
             margin: 0;
-            font-size: 28px;
+            color: #166534;
+            font-size: 26px;
         }
 
-        .header p {
-            margin: 6px 0;
-            color: #666;
+        .company-details p {
+            margin: 5px 0;
+            color: #555;
+            font-size: 13px;
+        }
+
+        .payslip-heading {
+            margin: 22px 0;
+            text-align: center;
+        }
+
+        .payslip-heading h2 {
+            margin: 0 0 8px;
+            font-size: 22px;
+        }
+
+        .payroll-month {
+            font-size: 14px;
+            color: #555;
+        }
+
+        .employee-section {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 25px;
+            margin: 25px 0;
         }
 
         .employee-info {
+            flex: 1;
             display: grid;
             grid-template-columns: 1fr 1fr;
-            gap: 12px 30px;
-            margin-bottom: 30px;
+            gap: 12px 25px;
         }
 
         .info-item {
             padding: 10px 0;
-            border-bottom: 1px solid #eee;
+            border-bottom: 1px solid #e5e7eb;
         }
 
         .label {
-            font-size: 12px;
-            color: #777;
             display: block;
-            margin-bottom: 4px;
+            margin-bottom: 5px;
+            color: #777;
+            font-size: 12px;
         }
 
         .value {
-            font-weight: 600;
+            font-weight: bold;
+            font-size: 14px;
+        }
+
+        .passport-box {
+            width: 120px;
+            flex-shrink: 0;
+            text-align: center;
+        }
+
+        .applicant-passport {
+            width: 110px;
+            height: 125px;
+            object-fit: cover;
+            border: 2px solid #166534;
+            border-radius: 6px;
+        }
+
+        .passport-placeholder {
+            width: 110px;
+            height: 125px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px dashed #aaa;
+            color: #888;
+            font-size: 12px;
+        }
+
+        h3.section-title {
+            margin-top: 30px;
+            padding-bottom: 9px;
+            border-bottom: 2px solid #166534;
+            color: #166534;
+            font-size: 17px;
         }
 
         table {
             width: 100%;
             border-collapse: collapse;
-            margin-top: 20px;
+            margin-top: 15px;
         }
 
         th, td {
-            padding: 13px;
+            padding: 12px;
             border-bottom: 1px solid #ddd;
             text-align: left;
+            font-size: 13px;
         }
 
         th {
-            background: #f1f5f9;
+            background: #ecfdf5;
+            color: #14532d;
         }
 
         .amount {
             text-align: right;
+            white-space: nowrap;
         }
 
         .deduction-heading {
@@ -123,17 +194,20 @@
         }
 
         .total-row {
+            background: #f1f5f9;
             font-weight: bold;
-            background: #f5f5f5;
         }
 
         .net-salary {
-            margin-top: 20px;
-            padding: 18px;
-            background: #ecfdf5;
-            border: 1px solid #bbf7d0;
             display: flex;
             justify-content: space-between;
+            gap: 15px;
+            margin-top: 22px;
+            padding: 18px;
+            background: #ecfdf5;
+            border: 2px solid #86efac;
+            border-radius: 6px;
+            color: #14532d;
             font-size: 20px;
             font-weight: bold;
         }
@@ -146,7 +220,7 @@
 
         .status-label {
             display: inline-block;
-            padding: 8px 22px;
+            padding: 8px 25px;
             border-radius: 5px;
             color: white;
         }
@@ -163,16 +237,11 @@
             margin-top: 35px;
         }
 
-        .remarks h3 {
-            border-bottom: 1px solid #ccc;
-            padding-bottom: 8px;
-        }
-
         .remarks textarea {
             width: 100%;
             min-height: 100px;
             padding: 12px;
-            border: 1px solid #bbb;
+            border: 1px solid #aaa;
             border-radius: 5px;
             font-family: Arial, sans-serif;
             font-size: 14px;
@@ -191,36 +260,45 @@
         }
 
         .signature-line {
-            border-top: 1px solid #222;
-            padding-top: 10px;
             margin-top: 45px;
+            padding-top: 10px;
+            border-top: 1px solid #222;
             font-weight: bold;
         }
 
         .signature-date {
             margin-top: 12px;
-            font-size: 12px;
             color: #555;
+            font-size: 12px;
+        }
+
+        .footer {
+            margin-top: 35px;
+            padding-top: 15px;
+            border-top: 1px solid #ddd;
+            text-align: center;
+            color: #777;
+            font-size: 11px;
         }
 
         .actions {
-            margin-top: 35px;
+            margin-top: 30px;
             text-align: center;
         }
 
         .btn {
             display: inline-block;
-            padding: 12px 20px;
+            padding: 12px 22px;
             margin: 5px;
             border: none;
-            border-radius: 6px;
+            border-radius: 5px;
             cursor: pointer;
             text-decoration: none;
             font-size: 14px;
         }
 
         .print {
-            background: #222;
+            background: #166534;
             color: white;
         }
 
@@ -231,14 +309,14 @@
 
         @media print {
             body {
-                background: white;
                 padding: 0;
+                background: white;
             }
 
             .payslip {
-                box-shadow: none;
                 max-width: 100%;
-                padding: 20px;
+                padding: 15px;
+                border: none;
                 border-radius: 0;
             }
 
@@ -263,20 +341,47 @@
 
         @media (max-width: 600px) {
             body {
-                padding: 10px;
+                padding: 8px;
             }
 
             .payslip {
-                padding: 20px;
+                padding: 15px;
             }
 
-            .employee-info,
+            .company-header {
+                flex-direction: column;
+            }
+
+            .company-details h1 {
+                font-size: 20px;
+            }
+
+            .employee-section {
+                flex-direction: column-reverse;
+                align-items: center;
+            }
+
+            .employee-info {
+                width: 100%;
+                grid-template-columns: 1fr;
+            }
+
             .signatures {
                 grid-template-columns: 1fr;
+                gap: 20px;
             }
 
             .watermark {
                 font-size: 55px;
+            }
+
+            th, td {
+                padding: 8px 5px;
+                font-size: 11px;
+            }
+
+            .net-salary {
+                font-size: 16px;
             }
         }
     </style>
@@ -285,17 +390,9 @@
 <body>
 
 {% set payment_status = (payroll.payment_status or 'Pending')|lower %}
-{% set total_deduction = payroll.deduction|default(0, true)|float %}
+{% set total_deduction = payroll.total_deduction|default(payroll.deduction, true)|default(0, true)|float %}
+{% set attendance_deduction = payroll.attendance_deduction|default(0, true)|float %}
 {% set other_deduction = payroll.other_deduction|default(0, true)|float %}
-{% set attendance_deduction = total_deduction - other_deduction %}
-
-{% if attendance_deduction < 0 %}
-    {% set attendance_deduction = 0 %}
-{% endif %}
-
-{% if other_deduction > total_deduction %}
-    {% set other_deduction = total_deduction %}
-{% endif %}
 
 {% set gross_salary =
     (payroll.basic_salary|default(0, true)|float)
@@ -313,52 +410,113 @@
 
     <div class="content">
 
-        <div class="header">
-            <h1>{{ company_name or "AV KING VET DRUG VENTURE" }}</h1>
-            <p>EMPLOYEE PAYSLIP</p>
-            <p>
+        <div class="company-header">
+
+            {% if company_logo %}
+                {% if company_logo.startswith('http') %}
+                    <img src="{{ company_logo }}" class="company-logo" alt="Company Logo">
+                {% elif company_logo.startswith('/static/') %}
+                    <img src="{{ company_logo }}" class="company-logo" alt="Company Logo">
+                {% else %}
+                    <img src="{{ url_for('static', filename=company_logo) }}" class="company-logo" alt="Company Logo">
+                {% endif %}
+            {% endif %}
+
+            <div class="company-details">
+
+                <h1>{{ company_name or "AV KING VET DRUG VENTURE" }}</h1>
+
+                {% if company_address %}
+                    <p>{{ company_address }}</p>
+                {% endif %}
+
+                {% if company_phone %}
+                    <p>Phone: {{ company_phone }}</p>
+                {% endif %}
+
+                {% if company_email %}
+                    <p>Email: {{ company_email }}</p>
+                {% endif %}
+
+            </div>
+
+        </div>
+
+        <div class="payslip-heading">
+            <h2>EMPLOYEE PAYSLIP</h2>
+
+            <div class="payroll-month">
                 Payroll Month:
                 <strong>{{ payroll.payroll_month }}</strong>
-            </p>
+            </div>
         </div>
 
-        <div class="employee-info">
+        <div class="employee-section">
 
-            <div class="info-item">
-                <span class="label">Employee Name</span>
-                <span class="value">
-                    {{ payroll.first_name }}
-                    {% if payroll.middle_name %}
-                        {{ payroll.middle_name }}
-                    {% endif %}
-                    {{ payroll.last_name }}
-                </span>
+            <div class="employee-info">
+
+                <div class="info-item">
+                    <span class="label">Employee Name</span>
+                    <span class="value">
+                        {{ payroll.first_name }}
+                        {% if payroll.middle_name %}
+                            {{ payroll.middle_name }}
+                        {% endif %}
+                        {{ payroll.last_name }}
+                    </span>
+                </div>
+
+                <div class="info-item">
+                    <span class="label">Application Number</span>
+                    <span class="value">
+                        {{ payroll.application_number or "N/A" }}
+                    </span>
+                </div>
+
+                <div class="info-item">
+                    <span class="label">Position</span>
+                    <span class="value">
+                        {{ payroll.position_applied or "N/A" }}
+                    </span>
+                </div>
+
+                <div class="info-item">
+                    <span class="label">Phone Number</span>
+                    <span class="value">
+                        {{ payroll.phone or "N/A" }}
+                    </span>
+                </div>
+
+                <div class="info-item">
+                    <span class="label">Email Address</span>
+                    <span class="value">
+                        {{ payroll.email or "N/A" }}
+                    </span>
+                </div>
+
             </div>
 
-            <div class="info-item">
-                <span class="label">Application Number</span>
-                <span class="value">
-                    {{ payroll.application_number }}
-                </span>
-            </div>
+            <div class="passport-box">
 
-            <div class="info-item">
-                <span class="label">Position</span>
-                <span class="value">
-                    {{ payroll.position_applied }}
-                </span>
-            </div>
+                {% if payroll.passport_image_url %}
+                    <img
+                        src="{{ payroll.passport_image_url }}"
+                        class="applicant-passport"
+                        alt="Applicant Passport"
+                    >
+                {% else %}
+                    <div class="passport-placeholder">
+                        No Passport Photo
+                    </div>
+                {% endif %}
 
-            <div class="info-item">
-                <span class="label">Phone</span>
-                <span class="value">
-                    {{ payroll.phone or "N/A" }}
-                </span>
+                <small>Employee Photograph</small>
+
             </div>
 
         </div>
 
-        <h3>Salary Breakdown</h3>
+        <h3 class="section-title">Salary Breakdown</h3>
 
         <table>
             <thead>
@@ -416,8 +574,7 @@
                         {% if payroll.other_deduction_reason %}
                             <br>
                             <small>
-                                Reason:
-                                {{ payroll.other_deduction_reason }}
+                                Reason: {{ payroll.other_deduction_reason }}
                             </small>
                         {% endif %}
                     </td>
@@ -439,12 +596,14 @@
 
         <div class="net-salary">
             <span>NET SALARY</span>
+
             <span>
                 ₦{{ "{:,.2f}".format(payroll.net_salary or 0) }}
             </span>
         </div>
 
         <div class="status">
+
             Payment Status:
 
             {% if payment_status == "paid" %}
@@ -457,20 +616,24 @@
                 <br><br>
                 <small>Payment Date: {{ payroll.paid_at }}</small>
             {% endif %}
+
         </div>
 
         <div class="remarks">
-            <h3>Manager's Remarks</h3>
+
+            <h3 class="section-title">Manager's Remarks</h3>
 
             <textarea
                 name="manager_remarks"
-                placeholder="Enter any comments or remarks about this salary payment..."
-            ></textarea>
+                placeholder="Enter comments or remarks about this salary payment..."
+            >{{ payroll.manager_remarks or "" }}</textarea>
+
         </div>
 
         <div class="signatures">
 
             <div class="signature-box">
+
                 <div class="signature-line">
                     Applicant's Signature
                 </div>
@@ -478,9 +641,11 @@
                 <div class="signature-date">
                     Date: __________________
                 </div>
+
             </div>
 
             <div class="signature-box">
+
                 <div class="signature-line">
                     Manager's Signature
                 </div>
@@ -488,23 +653,25 @@
                 <div class="signature-date">
                     Date: __________________
                 </div>
+
             </div>
 
         </div>
 
+        <div class="footer">
+            This payslip was issued by
+            {{ company_name or "AV KING VET DRUG VENTURE" }}.
+            <br>
+            Please keep this document for your personal records.
+        </div>
+
         <div class="actions">
 
-            <button
-                class="btn print"
-                onclick="window.print()"
-            >
+            <button class="btn print" onclick="window.print()">
                 Print Payslip
             </button>
 
-            <a
-                href="{{ url_for('admin_payroll') }}"
-                class="btn back"
-            >
+            <a href="{{ url_for('admin_payroll') }}" class="btn back">
                 Back to Payroll
             </a>
 
