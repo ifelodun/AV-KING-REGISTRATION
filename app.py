@@ -23455,6 +23455,7 @@ def delete_payroll(payroll_id):
             conn.close()
 
 
+
 @app.route(
     "/admin/payroll/<int:payroll_id>/payslip",
     methods=["GET"]
@@ -23465,14 +23466,9 @@ def admin_print_payslip(payroll_id):
     conn = None
 
     try:
-
         conn = get_db()
 
         with conn.cursor() as cur:
-
-            # =================================================
-            # GET PAYROLL + APPLICANT INFORMATION
-            # =================================================
 
             cur.execute(
                 """
@@ -23491,6 +23487,15 @@ def admin_print_payslip(payroll_id):
                     p.paid_at,
                     p.created_at,
 
+                    COALESCE(
+                        (
+                            SELECT SUM(ld.deduction_amount)
+                            FROM late_deductions ld
+                            WHERE ld.payroll_id = p.id
+                        ),
+                        0
+                    ) AS attendance_deduction,
+
                     a.application_number,
                     a.first_name,
                     a.middle_name,
@@ -23499,7 +23504,9 @@ def admin_print_payslip(payroll_id):
                     a.phone,
                     a.email,
                     a.address,
-                    a.status AS application_status
+                    a.status AS application_status,
+                    a.passport_url,
+                    a.passport_filename
 
                 FROM payroll p
 
@@ -23515,52 +23522,119 @@ def admin_print_payslip(payroll_id):
 
             payroll = cur.fetchone()
 
-
-            # =================================================
-            # PAYROLL NOT FOUND
-            # =================================================
-
             if not payroll:
-
                 flash(
                     "Payroll record not found.",
                     "error"
                 )
-
-                return redirect(
-                    url_for("admin_payroll")
-                )
-
-
-            # =================================================
-            # ONLY APPROVED APPLICANTS
-            # =================================================
+                return redirect(url_for("admin_payroll"))
 
             if (
                 not payroll["application_status"]
                 or payroll["application_status"].strip().lower()
                 != "approved"
             ):
-
                 flash(
                     "Payslip is only available for approved applicants.",
                     "error"
                 )
+                return redirect(url_for("admin_payroll"))
 
-                return redirect(
-                    url_for("admin_payroll")
+            # ---------------------------------------------
+            # RESOLVE APPLICANT PASSPORT PHOTO
+            # ---------------------------------------------
+
+            passport_image_url = None
+
+            passport_url = (
+                payroll.get("passport_url") or ""
+            ).strip()
+
+            passport_filename = (
+                payroll.get("passport_filename") or ""
+            ).strip()
+
+            if passport_url.startswith(("http://", "https://")):
+                passport_image_url = passport_url
+
+            elif passport_filename.startswith(("http://", "https://")):
+                passport_image_url = passport_filename
+
+            else:
+                local_filename = (
+                    passport_filename or passport_url
                 )
 
+                if local_filename:
+                    clean_filename = os.path.basename(
+                        local_filename
+                    )
 
-        # =====================================================
-        # RENDER ADMIN PAYSLIP
-        # =====================================================
+                    local_path = os.path.join(
+                        app.root_path,
+                        "static",
+                        "uploads",
+                        clean_filename
+                    )
+
+                    if os.path.isfile(local_path):
+                        passport_image_url = url_for(
+                            "static",
+                            filename="uploads/" + clean_filename
+                        )
+
+            # ---------------------------------------------
+            # SEPARATE ATTENDANCE AND OTHER DEDUCTIONS
+            # ---------------------------------------------
+
+            from decimal import Decimal
+
+            total_deduction = Decimal(
+                str(payroll["deduction"] or 0)
+            )
+
+            stored_other_deduction = Decimal(
+                str(payroll["other_deduction"] or 0)
+            )
+
+            linked_attendance_deduction = Decimal(
+                str(payroll["attendance_deduction"] or 0)
+            )
+
+            if linked_attendance_deduction > 0:
+
+                attendance_deduction = min(
+                    linked_attendance_deduction,
+                    total_deduction
+                )
+
+                other_deduction = max(
+                    Decimal("0"),
+                    total_deduction - attendance_deduction
+                )
+
+            else:
+
+                other_deduction = min(
+                    stored_other_deduction,
+                    total_deduction
+                )
+
+                attendance_deduction = max(
+                    Decimal("0"),
+                    total_deduction - other_deduction
+                )
+
+            # Add calculated values for the template.
+            payroll["attendance_deduction"] = attendance_deduction
+            payroll["other_deduction"] = other_deduction
+            payroll["total_deduction"] = total_deduction
+            payroll["passport_image_url"] = passport_image_url
 
         return render_template(
             "admin_payslip.html",
             payroll=payroll
         )
-
 
     except Exception:
 
@@ -23577,15 +23651,13 @@ def admin_print_payslip(payroll_id):
             "error"
         )
 
-        return redirect(
-            url_for("admin_payroll")
-        )
-
+        return redirect(url_for("admin_payroll"))
 
     finally:
 
         if conn:
             conn.close()
+
 # ============================================================
 # INITIALIZE DATABASE
 # ============================================================
